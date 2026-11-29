@@ -15,7 +15,7 @@ namespace linalgebra{
     template<bool VIEW,typename VALUE_T,bool CONST,std::size_t... RANKS>
     class LinearObject;
 
-    template<typename LO,std::size_t... IDS>
+    template<typename LO,typename IS_SOURCE_RANKS,std::size_t... IDS>
     class LinearSubObject;
 
     namespace FromIntegerSequence{
@@ -45,16 +45,16 @@ namespace linalgebra{
         template<bool VIEW, typename VALUE_T, bool CONST, typename RANKS>
         using BaseLinearObject = typename ToBaseLOImpl<VIEW, VALUE_T,CONST, RANKS>::type;
 
-        template<typename SOURCE,typename EXCLUDED>
+        template<typename SOURCE,typename RANKS,typename EXCLUDED>
         struct ToLSOImpl:std::false_type{};
 
-        template<typename SOURCE, std::size_t... EXCLUDED>
-        struct ToLSOImpl<SOURCE, std::integer_sequence<std::size_t, EXCLUDED...>> {
-            using type = ::linalgebra::LinearSubObject<SOURCE, EXCLUDED...>;
+        template<typename SOURCE,std::size_t... RANKS, std::size_t... EXCLUDED>
+        struct ToLSOImpl<SOURCE, std::integer_sequence<std::size_t, RANKS...>,std::integer_sequence<std::size_t, EXCLUDED...>> {
+            using type = ::linalgebra::LinearSubObject<SOURCE, std::integer_sequence<std::size_t, RANKS...>, EXCLUDED...>;
         };
 
-        template<typename SOURCE, typename RANKS>
-        using LinearSubObject = typename ToLSOImpl<SOURCE, RANKS>::type;
+        template<typename SOURCE, typename RANKS,typename EXCLUDED>
+        using LinearSubObject = typename ToLSOImpl<SOURCE, RANKS, EXCLUDED>::type;
     }
 
     template<std::size_t DIM, bool VIEW,typename VALUE_T, bool CONST>

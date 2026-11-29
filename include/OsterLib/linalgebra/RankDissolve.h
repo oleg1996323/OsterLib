@@ -27,11 +27,25 @@ namespace linalgebra{
         struct LSORankDropper<LSO, 0, FIRST, RANKS...> {
             using source_type = typename LSO::source_type;
             using type = FromIntegerSequence::LinearSubObject<
-                    typename LORankDropper<LSO::is_view,
-                                        typename LSO::value_t,
-                                        LSO::is_const_t,
-                                        0, FIRST, RANKS...>::type,
-                                    typename LSO::isequence_excluded_idx>;
+                    std::conditional_t<std::is_same_v<
+                                                    ::linalgebra::FromIntegerSequence::LinearObject<
+                                                    LSO::is_view,
+                                                    typename LSO::value_t,
+                                                    LSO::is_const_t,
+                                                    typename LSO::source_type::isequence_ranks>,
+                                                    typename LSO::source_type>,
+                                                typename LORankDropper<LSO::is_view,
+                                                    typename LSO::value_t,
+                                                    LSO::is_const_t,
+                                                    0, FIRST, RANKS...>::type,
+                        std::conditional_t<std::is_same_v<
+                                                    ::linalgebra::FromIntegerSequence::LinearSubObject<
+                                                    typename LSO::source_type::source_type,
+                                                    typename LSO::source_type::isequence_ranks,
+                                                    typename LSO::source_type::isequence_excluded_idx>
+                                                    typename LSO::source_type>,
+                                                typename LSORankDropper<LSO,std::integer_sequence<std::size_t,RANKS...>,
+                                                typename LSO::isequence_excluded_idx>::type,std::false_type>;
         };
 
         template<typename LSO, std::size_t SKIP, std::size_t FIRST, std::size_t... RANKS>
