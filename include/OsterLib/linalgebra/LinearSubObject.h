@@ -2,215 +2,179 @@
 #include "OsterLib/linalgebra/definitions.h"
 #include "OsterLib/linalgebra/RankDissolve.h"
 #include "OsterLib/traits.h"
+#include "OsterLib/linalgebra/output.h"
 #include <iostream>
+#include <cassert>
 
 namespace linalgebra{
 
-    template<template<bool,typename,bool,std::size_t...> typename LO,std::size_t... SOURCE_IDS>
-    class LinearSubObject{
-        static_assert(((RANKS > 0) && ...), "dimensions must be positive");
-        protected:
-        static constexpr std::size_t total_ = LO::total(); //@todo
-        static constexpr std::size_t order_ = sizeof...(RANKS);
-        static constexpr std::array<std::size_t, order_> ranks_{RANKS...};
+    template<typename LSO,std::size_t SKIP,std::size_t... RANKS>
+    using LSODropRanks = typename __detail__::LSORankDropper<LSO,SKIP,RANKS...>::type;
+
+    namespace FromIntegerSequence{
+        template<typename LSO,std::size_t SKIP,typename RANKS>
+        using LSODropRanks = typename ::linalgebra::__detail__::FromIntegerSequence::LSORankDropper<LSO,SKIP,RANKS>::type;
+    }
+
+    template<std::size_t PREC_POS,std::size_t... I>
+    struct StaticIteratorImpl;
+
+    template<std::size_t PREC_POS,std::size_t First,std::size_t... I>
+    struct StaticIteratorImpl<PREC_POS,First,I...>{
+        static constexpr std::size_t pos = sizeof...(I)-PREC_POS;
+        static constexpr std::size_t value = First;
+    };
+
+    template<typename SOURCE,std::size_t... EXCLUDE_SOURCE_IDS>
+    struct ResolveRanks{
+        static_assert(sizeof...(EXCLUDE_SOURCE_IDS)<=SOURCE::order());
+        static_assert([](){
+            std::array<std::size_t,sizeof...(EXCLUDE_SOURCE_IDS)> excluded{EXCLUDE_SOURCE_IDS...};
+            for(std::size_t i=0;i<SOURCE::order();++i){
+                if(i>=excluded.size())
+                    continue;
+                if(SOURCE::ranks()[i]<excluded[i])
+                    return false;
+            }
+            return true;
+        }());
+        using ranks = 
+            decltype([](){
+                constexpr std::array<std::size_t,sizeof...(EXCLUDE_SOURCE_IDS)> excluded{EXCLUDE_SOURCE_IDS...};
+                constexpr std::array<std::size_t,SOURCE::order()> ranks_result = [&excluded](){
+                    std::array<std::size_t,SOURCE::order()> result{};
+                    for(std::size_t i=0;i<result.size();++i){
+                        if(i<excluded.size()){
+                            if(excluded[i]>0)
+                                result[i] = SOURCE::ranks()[i]-1;
+                            else result[i] = SOURCE::ranks()[i];
+                        }
+                        else result[i] = SOURCE::ranks()[i];
+                    }
+                    return result;
+                }();
+                return [&ranks_result]<std::size_t... DIM>(std::index_sequence<DIM...>){
+                    return std::integer_sequence<std::size_t,ranks_result[DIM]...>();
+                }(std::make_index_sequence<SOURCE::order()>());
+            }());
+    };
+
+    template<typename SOURCE_TYPE,std::size_t... EXCLUDE_SOURCE_IDS>
+    class LinearSubObject:public FromIntegerSequence::BaseLinearObject<true,typename SOURCE_TYPE::value_t,SOURCE_TYPE::is_const_t,
+            typename ResolveRanks<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>::ranks>
+        {
+        static_assert(std::is_base_of_v<FromIntegerSequence::BaseLinearObject<true,typename SOURCE_TYPE::value_t,
+            SOURCE_TYPE::is_const_t,typename SOURCE_TYPE::isequence_ranks>,SOURCE_TYPE> ||
+            std::is_base_of_v<FromIntegerSequence::BaseLinearObject<false,typename SOURCE_TYPE::value_t,
+            SOURCE_TYPE::is_const_t,typename SOURCE_TYPE::isequence_ranks>,SOURCE_TYPE>);
+        public:
         using source_type = SOURCE_TYPE;
-        std::conditional_t<CONST,const VALUE_T*,VALUE_T*> data_{};
-        template<std::size_t D,typename VT>
-        friend Vector<D,true,VT,false>
-            as_vector(std::array<VT,D>& data);
-        template<std::size_t D,typename VT>
-        friend Vector<D,true,VT,true> 
-            as_vector(const std::array<VT,D>& data);
+        using base = FromIntegerSequence::BaseLinearObject<true,typename SOURCE_TYPE::value_t,SOURCE_TYPE::is_const_t,
+            typename ResolveRanks<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>::ranks>;
+        using isequence_excluded_idx = std::integer_sequence<std::size_t,EXCLUDE_SOURCE_IDS...>;
+        using data_t = std::conditional_t<base::is_const_t,const SOURCE_TYPE&,SOURCE_TYPE&>;
+        protected:
+        data_t data_;
         private:
         template<std::size_t... IDS>
-        static constexpr std::size_t compute_offset() noexcept {
-            constexpr std::array<std::size_t, sizeof...(IDS)> ids{IDS...};
+        static consteval std::size_t compute_offset() noexcept {
+            constexpr std::array<std::size_t, sizeof...(IDS)> ids{(IDS-1)...};
+            constexpr std::array<std::size_t, isequence_excluded_idx::size()> excluded = \
+            [](){
+                return std::array<std::size_t, isequence_excluded_idx::size()>{EXCLUDE_SOURCE_IDS...};
+            }();
             std::size_t idx = 0;
-            for (std::size_t k = 0; k < order_; ++k) {
-                const std::size_t v = (k < sizeof...(IDS)) ? ids[k] : 0;
-                idx = idx * ranks_[k] + v;
+            for (std::size_t k = 0; k < base::order_; ++k) {
+                const std::size_t v = (k < sizeof...(IDS)) ? ((k<excluded.size())?(ids[k]==excluded[k]?ids[k]+1:ids[k]):ids[k]) : 0;
+                idx = idx * base::ranks_[k] + v;
             }
             return idx;
         }
         static std::size_t dynamic_compute_offset(std::size_t id) noexcept {
-            return ranks_[k] * id;
+            return base::ranks_[0] * id; //@todo
         }
         template<std::size_t... IDS>
         static constexpr bool bounds_ok() noexcept {
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{IDS...};
-            const std::size_t n = sizeof...(IDS) < order_ ? sizeof...(IDS) : order_;
+            const std::size_t n = sizeof...(IDS) < base::order_ ? sizeof...(IDS) : base::order_;
             for (std::size_t k = 0; k < n; ++k)
-                if (ids[k] >= ranks_[k]) return false;
+                if (ids[k] >= base::ranks_[k]) return false;
             return true;
         }
-        template<bool, typename, std::size_t...> friend class LinearObject;
         public:
-        static constexpr const std::array<std::size_t, order_>& ranks() noexcept{
-            return ranks_;
+        static constexpr const std::array<std::size_t, base::order_>& ranks() noexcept{
+            return base::ranks_;
         }
         static constexpr std::size_t total() noexcept{
-            return total_;
+            return base::total_;
         }
-        using element_type = VALUE_T;
 
-        std::decay_t<decltype(data_)>& data() noexcept{
+        data_t source() noexcept{
             return data_;
         }
 
-        const std::decay_t<decltype(data_)>& data() const noexcept{
+        data_t source() const noexcept{
             return data_;
         }
-        constexpr LinearObject(){
-            if constexpr(VIEW)
-                data_ = nullptr;
+        constexpr decltype(std::declval<source_type&>().data()) data() noexcept {
+            return data_.data();
         }
-        constexpr LinearObject(const LinearObject<true,VALUE_T,CONST,RANKS...>& other){
-            if constexpr(VIEW)
-                data_ = other.data_;
-            else std::copy_n(other.data_,total_,data_.begin());
+
+        constexpr decltype(std::declval<const source_type&>().data()) data() const noexcept {
+            return std::as_const(data_).data();   // <utility>
         }
-        constexpr LinearObject(const LinearObject<false,VALUE_T,CONST,RANKS...>& other){
-            if constexpr(VIEW)
-                *this = other.take_view();
-            else std::copy_n(other.data_.begin(),total_,data_.begin());
-        }
-        template<std::size_t N = sizeof...(RANKS), std::enable_if_t<N == 0 && !VIEW, int> = 0>
-        constexpr explicit LinearObject(VALUE_T val) : data_{val} {}
-        template<bool B = VIEW,std::enable_if_t<!B, int> = 0>
-        constexpr LinearObject(LinearObject<false,VALUE_T,CONST,RANKS...>&& other):
-            data_(other.data_){}
-        LinearObject<true,VALUE_T,CONST,RANKS...> take_view() noexcept{
-            LinearObject<true,VALUE_T,CONST,RANKS...> view;
-            if constexpr(!VIEW)
-                view.data_ = data_.data();
-            else view.data_ = data_;
-            return view;
-        }
-        LinearObject<true,const VALUE_T,CONST,RANKS...> take_view() const noexcept{
-            LinearObject<true,const VALUE_T,CONST,RANKS...> view;
-            if constexpr(!VIEW)
-                view.data_ = data_.data();
-            else view.data_ = data_;
-            return view;
-        }
-        constexpr LinearObject<false,VALUE_T,CONST>& operator=(VALUE_T val){
-            data_[0] = val;
-            return *this;
-        }
-        template<bool OTHER_VIEW, std::enable_if_t<VIEW == OTHER_VIEW, int> = 0>
-        constexpr LinearObject& operator=(LinearObject<OTHER_VIEW, VALUE_T,CONST, RANKS...>&& other) {
-            if (this != &other) {
-                if constexpr (!VIEW) 
-                    data_ = std::move(other.data_);
-                else data_ = other.data_;
-            }
-            return *this;
-        }
-        template<bool OTHER_VIEW>
-        constexpr LinearObject& operator=(const LinearObject<OTHER_VIEW,VALUE_T,CONST,RANKS...>& other){
-            if(this!=&other){
-                if constexpr(VIEW)
-                    if constexpr(OTHER_VIEW)
-                        data_ = other.data_;
-                    else static_assert(!VIEW,
-                            "Unable assign by copy from constant object");
-                else{
-                    if constexpr(OTHER_VIEW){
-                        if(other.data_!=data_.data())
-                            std::copy_n(other.data_,total_,data_.data());
-                    }
-                    else std::copy_n(other.data_.begin(),total_,data_.begin());
-                }
-            }
-            return *this;
-        }
-        template<bool OTHER_VIEW>
-        constexpr LinearObject& operator=(LinearObject<OTHER_VIEW,VALUE_T,CONST,RANKS...>& other){
-            if(this!=&other){
-                if constexpr(VIEW){
-                    if constexpr(!OTHER_VIEW)
-                        data_ = other.data_.data();
-                    else data_ = other.data_;
-                }
-                else{
-                    if constexpr(OTHER_VIEW){
-                        if(other.data_!=data_.data())
-                            std::copy_n(other.data_,total_,data_.data());
-                    }
-                    else std::copy_n(other.data_.begin(),total_,data_.begin());
-                }
-            }
-            return *this;
-        }
-        template<bool OTHER_VIEW>
-        constexpr bool operator==(const LinearObject<OTHER_VIEW,VALUE_T,CONST,RANKS...>& other) const noexcept{
-            if constexpr (VIEW){
-                for(std::size_t i = 0;i<total_;++i){
-                    if constexpr(OTHER_VIEW){
-                        if(*(data_+i)!=*(other.data_+i))
-                            return false;
-                    }
-                    else{
-                        if(*(data_+i)!=other.data_[i])
-                            return false;
-                    }
-                }
-                return true;
-            }
-            else{
-                if constexpr(OTHER_VIEW){
-                    for(std::size_t i = 0;i<total_;++i)
-                        if(data_[i]!=*(other.data_+i))
-                            return false;
-                    return true;
-                }
-                else return data_ == other.data_;
-            }
-        }
+        constexpr LinearSubObject(const SOURCE_TYPE& other):data_(other){}
+        constexpr LinearSubObject(SOURCE_TYPE& other):data_(other){}
+        template<std::size_t... OTHER_EXCLUDED_SOURCE_IDS>
+        constexpr LinearSubObject(const LinearSubObject<SOURCE_TYPE,
+                OTHER_EXCLUDED_SOURCE_IDS...>& other):data_(other){}
+        template<std::size_t... OTHER_EXCLUDED_SOURCE_IDS>
+        constexpr LinearSubObject(LinearSubObject<SOURCE_TYPE,
+                OTHER_EXCLUDED_SOURCE_IDS...>& other):data_(other){}
         static constexpr std::size_t order() noexcept{
-            return order_;
+            return base::order_;
         }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() const noexcept{
-            static_assert(sizeof...(IDS)<=order_,
+            static_assert(sizeof...(IDS)<=base::order_,
                 "too many indices");
             static_assert(bounds_ok<IDS...>(),
                 "index out of bounds");
-            if constexpr(sizeof...(IDS)==order_){
-                if constexpr (!VIEW)
-                    return data_[compute_offset<IDS...>()];
-                else return *(data_+compute_offset<IDS...>());
+            if constexpr(sizeof...(IDS)==base::order_){
+                if constexpr (!SOURCE_TYPE::is_view)
+                    return data().data()[compute_offset<IDS...>()];
+                else return *(data().data()+compute_offset<IDS...>());
             }
             else{
-                using Result = std::conditional_t<VIEW,
-                DropRanks<VALUE_T, sizeof...(IDS), RANKS...>,
-                DropRanks<const VALUE_T, sizeof...(IDS), RANKS...>>;
-                Result result;
-                if constexpr (VIEW){
-                    result.data_ = data_+compute_offset<IDS...>();
+                using Result = FromIntegerSequence::LSODropRanks<
+                    LinearSubObject<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>, sizeof...(IDS),typename base::isequence_ranks>;
+                Result result(*this);
+                if constexpr (!SOURCE_TYPE::is_view){
+                    result.data_ = data().data()+compute_offset<IDS...>();
                     return result;
                 }
                 else {
-                    result.data_ = data_.data()+compute_offset<IDS...>();
+                    result.data_ = data()+compute_offset<IDS...>();
                     return result;
                 }
             }
         }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() noexcept{
-           static_assert(sizeof...(IDS)<=order_,
+           static_assert(sizeof...(IDS)<=base::order_,
                 "too many indices");
             static_assert(bounds_ok<IDS...>(),
                 "index out of bounds");
-            if constexpr(sizeof...(IDS)==order_){
-                if constexpr (!VIEW)
+            if constexpr(sizeof...(IDS)==base::order_){
+                if constexpr (!SOURCE_TYPE::is_view)
                     return data_[compute_offset<IDS...>()];
                 else return *(data_+compute_offset<IDS...>());
             }
             else{
-                using Result = DropRanks<VALUE_T, sizeof...(IDS), RANKS...>;
-                Result result;
-                if constexpr (VIEW){
+                using Result = FromIntegerSequence::LSODropRanks<
+                    LinearSubObject<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>, sizeof...(IDS),typename base::isequence_ranks>;
+                Result result(*this);
+                if constexpr (SOURCE_TYPE::is_view){
                     result.data_ = data_+compute_offset<IDS...>();
                     return result;
                 }
@@ -220,86 +184,10 @@ namespace linalgebra{
                 }
             }
         }
-        DropRanks<VALUE_T,1,RANKS...> element(std::size_t id) const{
-            DropRanks<VALUE_T,1,RANKS...> result;
+        auto element(std::size_t id) const{
+            LSODropRanks<LinearSubObject<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>,1> result;
             result.data_ = data_+dynamic_compute_offset(id);
             return result;
         }
     };
-
-    template<std::size_t DIM,typename VALUE_T>
-    Vector<DIM,true,VALUE_T,false> as_vector(std::array<VALUE_T,DIM>& data){
-        return Vector<DIM,true,VALUE_T,false>().data_ = data.data();
-    }
-
-    template<std::size_t DIM,typename VALUE_T>
-    Vector<DIM,true,VALUE_T,true> as_vector(const std::array<VALUE_T,DIM>& data){
-        return Vector<DIM,true,VALUE_T,true>().data_ = data.data();
-    }
-
-    template<std::size_t DIM,typename VALUE_T>
-    Vector<DIM,true,VALUE_T,false> as_vector(VALUE_T* data){
-        return Vector<DIM,true,VALUE_T,false>().data_ = data;
-    }
-
-    template<std::size_t DIM,typename VALUE_T>
-    Vector<DIM,true,VALUE_T,true> as_vector(const VALUE_T* data){
-        return Vector<DIM,true,VALUE_T,true>().data_ = data;
-    }
-
-    namespace detail {
-
-    template<typename T>
-    void print_rec(std::ostream& os, const T* data, const std::size_t* ranks,
-                std::size_t depth, std::size_t total_dims)
-    {
-        if (depth == total_dims) {           // скаляр — дно
-            os << *data;
-            return;
-        }
-        // stride[depth] = произведение рангов всех более глубоких осей
-        std::size_t stride = 1;
-        for (std::size_t k = depth + 1; k < total_dims; ++k)
-            stride *= ranks[k];
-
-        os << '[';
-        for (std::size_t i = 0; i < ranks[depth]; ++i) {
-            if (i > 0) os << ", ";
-            print_rec(os, data + i * stride, ranks, depth + 1, total_dims);
-        }
-        os << ']';
-    }
-
-    } // namespace detail
-
-    template<bool VIEW, typename VALUE_T, bool CONST, std::size_t... RANKS>
-    void print(const LinearObject<VIEW, VALUE_T, CONST, RANKS...>& lo,
-            std::ostream& os = std::cout)
-    {
-        constexpr std::size_t dims = sizeof...(RANKS);
-        constexpr std::array<std::size_t, dims> ranks{RANKS...};
-
-        const VALUE_T* ptr;
-        if constexpr (VIEW) ptr = lo.data();           // view: T*
-        else                ptr = lo.data().data();    // owner: std::array::data()
-
-        detail::print_rec(os, ptr, ranks.data(), 0, dims);
-        os << '\n';
-    }
-
-    // Опционально — operator<<
-    template<bool VIEW, typename VALUE_T, bool CONST, std::size_t... RANKS>
-    std::ostream& operator<<(std::ostream& os,
-                            const LinearObject<VIEW, VALUE_T, CONST, RANKS...>& lo)
-    {
-        constexpr std::size_t dims = sizeof...(RANKS);
-        constexpr std::array<std::size_t, dims> ranks{RANKS...};
-
-        const VALUE_T* ptr;
-        if constexpr (VIEW) ptr = lo.data();
-        else                ptr = lo.data().data();
-
-        detail::print_rec(os, ptr, ranks.data(), 0, dims);
-        return os;
-    }
 }

@@ -64,7 +64,7 @@ namespace linalgebra{
     template<std::size_t... IDS>
     struct Contraction:Strategy{
         template<bool VIEW,typename VALUE_T,bool CONST,std::size_t... RANKS>
-        FromIntegerSequence::LinearObject<false, VALUE_T, osterlib::ExcludedIdx<
+        FromIntegerSequence::LinearObject<false, VALUE_T,CONST, osterlib::ExcludedIdx<
                 std::integer_sequence<std::size_t, RANKS...>,
                 std::integer_sequence<std::size_t, IDS...>>> operator()(
                     const LinearObject<VIEW,VALUE_T,CONST,RANKS...>& lo) const{
@@ -72,7 +72,7 @@ namespace linalgebra{
             using matched = osterlib::ExcludedIdx<
                 std::integer_sequence<std::size_t, RANKS...>,
                 std::integer_sequence<std::size_t, IDS...>>;
-            using result_t = FromIntegerSequence::LinearObject<false, VALUE_T, matched>;
+            using result_t = FromIntegerSequence::LinearObject<false, VALUE_T,CONST, matched>;
             constexpr std::size_t p = sizeof...(RANKS);
             constexpr std::size_t k = sizeof...(IDS);
             constexpr std::array<std::size_t, p> ranks{RANKS...};
@@ -142,10 +142,10 @@ namespace linalgebra{
     struct InnerProduct:Strategy{
         template<bool V1,bool V2,typename VAL1,typename VAL2,bool CONST1,bool CONST2,
             std::size_t... RANKS>
-        std::common_type_t<VAL1,VAL2> operator()(const LinearObject<V1,VAL1,RANKS...>& lo1,const LinearObject<V2,VAL2,RANKS...>& lo2) const{
+        std::common_type_t<VAL1,VAL2> operator()(const LinearObject<V1,VAL1,CONST1,RANKS...>& lo1,const LinearObject<V2,VAL2,CONST2,RANKS...>& lo2) const{
             using result_t = std::common_type_t<VAL1,VAL2>;
             result_t result = {};
-            for(std::size_t i=0;i<LinearObject<V1,VAL1,RANKS...>::total();++i)
+            for(std::size_t i=0;i<LinearObject<V1,VAL1,CONST1,RANKS...>::total();++i)
                 result+=lo1.data()[i]*lo2.data()[i];
             return result;
         }
@@ -154,9 +154,9 @@ namespace linalgebra{
     struct Transpose:Strategy{
         template<bool VIEW,typename VALUE_T,bool CONST,std::size_t... RANKS>
         FromIntegerSequence::LinearObject<false,VALUE_T,CONST,osterlib::ReverseSequence_t<RANKS...>> 
-            operator()(const LinearObject<VIEW,VALUE_T,RANKS...>& lo) const
+            operator()(const LinearObject<VIEW,VALUE_T,CONST,RANKS...>& lo) const
         {
-            using result_t = FromIntegerSequence::LinearObject<false, VALUE_T,
+            using result_t = FromIntegerSequence::LinearObject<false, VALUE_T,CONST,
                 osterlib::ReverseSequence_t<RANKS...>>;
 
             constexpr std::size_t p = sizeof...(RANKS);
@@ -202,22 +202,21 @@ namespace linalgebra{
 
     struct Determinant:Strategy{
         template<bool VIEW,typename VALUE_T,bool CONST,std::size_t DIM>
-        long double 
-            operator()(const LinearObject<VIEW,VALUE_T,DIM,DIM>& lo) const
+        long double operator()(const LinearObject<VIEW,VALUE_T,CONST,DIM,DIM>& lo) const
         {
             if constexpr(DIM==2)
-                return lo.element<0,0>*lo.element<1,1>()-
-                    lo.element<0,1>()*lo.element<1,0>();
+                return lo.template element<0,0>()*lo.template element<1,1>()-
+                    lo.template element<0,1>()*lo.template element<1,0>();
             else if constexpr(DIM==3)
-                return lo.element<0,0>*(lo.element<1,1>()*lo.element<2,2>()-
-                lo.element<2,1>()*lo.element<1,2>())+
-                lo.element<0,1>*(lo.element<1,2>()*lo.element<2,0>()-
-                lo.element<1,0>()*lo.element<2,2>())+
-                lo.element<0,2>*(lo.element<1,0>()*lo.element<2,1>()-
-                lo.element<2,0>()*lo.element<1,1>());
+                return lo.template element<0,0>()*(lo.template element<1,1>()*lo.template element<2,2>()-
+                lo.template element<2,1>()*lo.template element<1,2>())+
+                lo.template element<0,1>*(lo.template element<1,2>()*lo.template element<2,0>()-
+                lo.template element<1,0>()*lo.template element<2,2>())+
+                lo.template element<0,2>*(lo.template element<1,0>()*lo.template element<2,1>()-
+                lo.template element<2,0>()*lo.template element<1,1>());
             else {
-                for
-                for(lo.element(0))
+                // for
+                // for(lo.element(0))
             }
         }
     };
