@@ -77,8 +77,10 @@ namespace linalgebra{
         protected:
         data_t data_;
         private:
+        template<typename S, typename R, std::size_t...> friend class LinearSubObject;
+        template<bool, typename, bool,std::size_t...> friend class LinearObject;
         template<std::size_t... IDS>
-        static consteval std::size_t compute_offset(std::index_sequence<std::size_t,IDS...>) noexcept {
+        static consteval std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{IDS...};
             constexpr std::array<std::size_t, isequence_excluded_idx::size()> excl{EXCLUDE_SOURCE_IDS...};
             constexpr auto parent_ids = [&]<std::size_t... Idx>(std::index_sequence<Idx...>) {
@@ -86,7 +88,9 @@ namespace linalgebra{
                     (Idx<excl.size() && ids[Idx]>=excl[Idx]?ids[Idx]+1:ids[Idx])...
                 };
             }(std::make_index_sequence<sizeof...(IDS)>());
-            return SOURCE_TYPE::template compute_offset<parent_ids[K]...>();
+            return []<std::size_t... PAR_Idx>(std::index_sequence<PAR_Idx...>){
+                return SOURCE_TYPE::template compute_offset(std::integer_sequence<std::size_t,parent_ids[PAR_Idx]...>());
+            }(std::make_index_sequence<sizeof...(IDS)>());
         }
         static std::size_t dynamic_compute_offset(std::size_t id) noexcept {
             return base::ranks_[0] * id; //@todo
@@ -123,11 +127,23 @@ namespace linalgebra{
         }
         constexpr LinearSubObject(const SOURCE_TYPE& other):data_(other){}
         constexpr LinearSubObject(SOURCE_TYPE& other):data_(other){}
+
         template<std::size_t... OTHER_EXCLUDED_SOURCE_IDS>
         constexpr LinearSubObject(const LinearSubObject<SOURCE_TYPE,
+                std::integer_sequence<std::size_t,RANKS...>,
                 OTHER_EXCLUDED_SOURCE_IDS...>& other):data_(other){}
         template<std::size_t... OTHER_EXCLUDED_SOURCE_IDS>
         constexpr LinearSubObject(LinearSubObject<SOURCE_TYPE,
+                std::integer_sequence<std::size_t,RANKS...>,
+                OTHER_EXCLUDED_SOURCE_IDS...>& other):data_(other){}
+
+        template<std::size_t... OTHER_RANKS,std::size_t... OTHER_EXCLUDED_SOURCE_IDS>
+        constexpr LinearSubObject(const LinearSubObject<SOURCE_TYPE,
+                std::integer_sequence<std::size_t,OTHER_RANKS...>,
+                OTHER_EXCLUDED_SOURCE_IDS...>& other):data_(other){}
+        template<std::size_t... OTHER_RANKS,std::size_t... OTHER_EXCLUDED_SOURCE_IDS>
+        constexpr LinearSubObject(LinearSubObject<SOURCE_TYPE,
+                std::integer_sequence<std::size_t,OTHER_RANKS...>,
                 OTHER_EXCLUDED_SOURCE_IDS...>& other):data_(other){}
         static constexpr std::size_t order() noexcept{
             return base::order_;
@@ -145,10 +161,10 @@ namespace linalgebra{
             }
             else{
                 using Result = FromIntegerSequence::LSODropRanks<
-                    LinearSubObject<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>, sizeof...(IDS),typename base::isequence_ranks>;
+                    LinearSubObject, sizeof...(IDS),typename base::isequence_ranks>;
                 Result result(*this);
                 if constexpr (!SOURCE_TYPE::is_view){
-                    result.data_ = data().data()+compute_offset();
+                    result.data_ = data().data()+compute_offset(std::integer_sequence<std::size_t,IDS...>());
                     return result;
                 }
                 else {
@@ -170,7 +186,7 @@ namespace linalgebra{
             }
             else{
                 using Result = FromIntegerSequence::LSODropRanks<
-                    LinearSubObject<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>, sizeof...(IDS),typename base::isequence_ranks>;
+                    LinearSubObject, sizeof...(IDS),typename base::isequence_ranks>;
                 Result result(*this);
                 if constexpr (SOURCE_TYPE::is_view){
                     result.data_ = data_+compute_offset(std::integer_sequence<std::size_t,IDS...>());
@@ -183,7 +199,7 @@ namespace linalgebra{
             }
         }
         auto element(std::size_t id) const{
-            LSODropRanks<LinearSubObject<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>,1> result;
+            LSODropRanks<LinearSubObject,1> result;
             result.data_ = data_+dynamic_compute_offset(id);
             return result;
         }

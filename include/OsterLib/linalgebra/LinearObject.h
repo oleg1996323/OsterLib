@@ -27,7 +27,7 @@ namespace linalgebra{
             as_vector(const std::array<VT,D>& data);
         private:
         template<std::size_t... IDS>
-        static constexpr std::size_t compute_offset() noexcept {
+        static constexpr std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{(IDS-1)...};
             std::size_t idx = 0;
             for (std::size_t k = 0; k < base::order_; ++k) {
@@ -48,6 +48,7 @@ namespace linalgebra{
             return true;
         }
         template<bool, typename, bool,std::size_t...> friend class LinearObject;
+        template<typename S, typename R, std::size_t...> friend class LinearSubObject;
         public:
         static constexpr const std::array<std::size_t, base::order_>& ranks() noexcept{
             return base::ranks_;
@@ -175,12 +176,17 @@ namespace linalgebra{
             return base::order_;
         }
         template<std::size_t... EXCLUDE>
-        constexpr LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,EXCLUDE...> subobject() const{
-            return LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,EXCLUDE...>(*this);
+        constexpr LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,
+            std::integer_sequence<std::size_t,RANKS...>,
+            EXCLUDE...> subobject() const{
+            return LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,
+                std::integer_sequence<std::size_t,RANKS...>,EXCLUDE...>(*this);
         }
         template<std::size_t... EXCLUDE>
-        constexpr LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,EXCLUDE...> subobject(){
-            return LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,EXCLUDE...>(*this);
+        constexpr LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,
+            std::integer_sequence<std::size_t,RANKS...>,EXCLUDE...> subobject(){
+            return LinearSubObject<LinearObject<VIEW,VALUE_T,CONST,RANKS...>,
+                std::integer_sequence<std::size_t,RANKS...>,EXCLUDE...>(*this);
         }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() const noexcept{
@@ -190,18 +196,18 @@ namespace linalgebra{
                 "index out of bounds");
             if constexpr(sizeof...(IDS)==base::order_){
                 if constexpr (!VIEW)
-                    return data_[compute_offset<IDS...>()];
-                else return *(data_+compute_offset<IDS...>());
+                    return data_[compute_offset(std::integer_sequence<std::size_t,IDS...>())];
+                else return *(data_+compute_offset(std::integer_sequence<std::size_t,IDS...>()));
             }
             else{
                 using Result = LODropRanks<true,VALUE_T, true,sizeof...(IDS), RANKS...>;
                 Result result;
                 if constexpr (VIEW){
-                    result.data_ = data_+compute_offset<IDS...>();
+                    result.data_ = data_+compute_offset(std::integer_sequence<std::size_t,IDS...>());
                     return result;
                 }
                 else {
-                    result.data_ = data_.data()+compute_offset<IDS...>();
+                    result.data_ = data_.data()+compute_offset(std::integer_sequence<std::size_t,IDS...>());
                     return result;
                 }
             }
@@ -214,18 +220,18 @@ namespace linalgebra{
                 "index out of bounds");
             if constexpr(sizeof...(IDS)==base::order_){
                 if constexpr (!VIEW)
-                    return data_[compute_offset<IDS...>()];
-                else return *(data_+compute_offset<IDS...>());
+                    return data_[compute_offset(std::integer_sequence<std::size_t,IDS...>())];
+                else return *(data_+compute_offset(std::integer_sequence<std::size_t,IDS...>()));
             }
             else{
                 using Result = LODropRanks<true,VALUE_T, CONST,sizeof...(IDS), RANKS...>;
                 Result result;
                 if constexpr (VIEW){
-                    result.data_ = data_+compute_offset<IDS...>();
+                    result.data_ = data_+compute_offset(std::integer_sequence<std::size_t,IDS...>());
                     return result;
                 }
                 else {
-                    result.data_ = data_.data()+compute_offset<IDS...>();
+                    result.data_ = data_.data()+compute_offset(std::integer_sequence<std::size_t,IDS...>());
                     return result;
                 }
             }

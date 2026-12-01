@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "OsterLib/traits.h"
+#include "OsterLib/linalgebra/definitions.h"
 
 namespace linalgebra{
     namespace __detail__{
@@ -23,29 +24,33 @@ namespace linalgebra{
         template<typename LSO>
         struct LSORankDropper<LSO, 0> {};
 
-        template<typename LSO, std::size_t FIRST, std::size_t... RANKS>
+        namespace wrapper{
+            template<typename LSO, typename Source, bool IsSub, std::size_t FIRST, std::size_t... RANKS>
+            struct LSORebuild;
+
+            template<typename LSO, bool V, typename VT, bool C, std::size_t... SR,
+                    std::size_t FIRST, std::size_t... RANKS>
+            struct LSORebuild<LSO, LinearObject<V, VT, C, SR...>, false, FIRST, RANKS...> {
+                using type = LinearObject<V, VT, C, FIRST, RANKS...>;
+            };
+
+            template<typename LSO, typename S, typename SR, std::size_t... SE,
+                    std::size_t FIRST, std::size_t... RANKS>
+            struct LSORebuild<LSO, LinearSubObject<S, SR, SE...>, true, FIRST, RANKS...> {
+                using type = FromIntegerSequence::LinearSubObject<
+                    LSO, std::integer_sequence<std::size_t, FIRST, RANKS...>,
+                    typename LSO::isequence_excluded_idx>;
+            };
+        }
+
+        template<typename LSO, std::size_t FIRST,std::size_t... RANKS>
         struct LSORankDropper<LSO, 0, FIRST, RANKS...> {
+            static_assert(isLinearSubObject<LSO>::value);
             using source_type = typename LSO::source_type;
-            using type = FromIntegerSequence::LinearSubObject<
-                    std::conditional_t<std::is_same_v<
-                                                    ::linalgebra::FromIntegerSequence::LinearObject<
-                                                    LSO::is_view,
-                                                    typename LSO::value_t,
-                                                    LSO::is_const_t,
-                                                    typename LSO::source_type::isequence_ranks>,
-                                                    typename LSO::source_type>,
-                                                typename LORankDropper<LSO::is_view,
-                                                    typename LSO::value_t,
-                                                    LSO::is_const_t,
-                                                    0, FIRST, RANKS...>::type,
-                        std::conditional_t<std::is_same_v<
-                                                    ::linalgebra::FromIntegerSequence::LinearSubObject<
-                                                    typename LSO::source_type::source_type,
-                                                    typename LSO::source_type::isequence_ranks,
-                                                    typename LSO::source_type::isequence_excluded_idx>
-                                                    typename LSO::source_type>,
-                                                typename LSORankDropper<LSO,std::integer_sequence<std::size_t,RANKS...>,
-                                                typename LSO::isequence_excluded_idx>::type,std::false_type>;
+            using type = typename wrapper::LSORebuild<
+                LSO, source_type,
+                isLinearSubObject<source_type>::value,
+                FIRST, RANKS...>::type;
         };
 
         template<typename LSO, std::size_t SKIP, std::size_t FIRST, std::size_t... RANKS>

@@ -109,3 +109,6 @@ int main(int argc,char* argv[]){
     testing::InitGoogleTest(&argc,argv);
     return RUN_ALL_TESTS();
 }
+
+static_assert(linalgebra::isLinearSubObject<linalgebra::LinearSubObject<linalgebra::LinearObject<true,int,true,4,4,4,4>,std::integer_sequence<std::size_t,4,4,4,4>,2,2,2>>::value);
+static_assert(linalgebra::isLinearObject<linalgebra::LinearObject<true,int,true,4,4,4,4>>::value);

@@ -57,6 +57,38 @@ namespace linalgebra{
         using LinearSubObject = typename ToLSOImpl<SOURCE, RANKS, EXCLUDED>::type;
     }
 
+    template<typename LO,typename = void>
+    struct has_source:std::false_type{};
+
+    template<typename LSO>
+    struct has_source<LSO, std::void_t<typename LSO::source_type>>:std::true_type{
+        using source_type = typename LSO::source_type;
+    };
+
+    template<typename LO>
+    struct isLinearSubObject:std::false_type{};
+
+    template<typename S,typename R, std::size_t... E>
+    struct isLinearSubObject<LinearSubObject<S,R,E...>>:std::true_type{
+        using LSO = LinearSubObject<S, R, E...>;
+        static constexpr bool view = LSO::is_view;
+        static constexpr bool CONST = LSO::is_const_t;
+        using source_type = S;
+        using value_t = typename LSO::value_t;
+        using isequence_ranks = typename LSO::isequence_ranks;
+    };
+
+    template<typename LSO>
+    struct isLinearObject:std::false_type{};
+
+    template<bool V,typename VT,bool C,std::size_t... R>
+    struct isLinearObject<LinearObject<V,VT,C,R...>>:std::true_type{
+        static constexpr bool view = V;
+        static constexpr bool CONST = C;
+        using value_t = VT;
+        using isequence_ranks = std::integer_sequence<std::size_t,R...>;
+    };
+
     template<std::size_t DIM, bool VIEW,typename VALUE_T, bool CONST>
     using Vector = LinearObject<VIEW,VALUE_T,CONST,DIM>;
 

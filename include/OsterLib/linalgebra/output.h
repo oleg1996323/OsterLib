@@ -1,5 +1,7 @@
 #pragma once
 #include "OsterLib/linalgebra/definitions.h"
+#include "OsterLib/linalgebra/LinearSubObject.h"
+#include "OsterLib/linalgebra/LinearObject.h"
 
 namespace linalgebra{
     namespace detail {
@@ -56,8 +58,10 @@ namespace linalgebra{
         return os;
     }
 
-    template<typename SOURCE, std::size_t... EXCLUDED_IDS>
-    void print(const LinearSubObject<SOURCE,EXCLUDED_IDS...>& lo,
+    template<typename SOURCE, std::size_t... RANKS, std::size_t... EXCLUDED_IDS>
+    void print(const LinearSubObject<SOURCE,
+                std::integer_sequence<std::size_t,RANKS...>,
+                EXCLUDED_IDS...>& lo,
             std::ostream& os = std::cout)
     {
         [&lo,&os]<std::size_t... IDS>(std::index_sequence<IDS...>){
@@ -69,9 +73,11 @@ namespace linalgebra{
     }
 
     // Опционально — operator<<
-    template<typename SOURCE, std::size_t... EXCLUDED_IDS>
+    template<typename SOURCE, std::size_t... RANKS, std::size_t... EXCLUDED_IDS>
     std::ostream& operator<<(std::ostream& os,
-                            const LinearSubObject<SOURCE,EXCLUDED_IDS...>& lo)
+                            const LinearSubObject<SOURCE,
+                            std::integer_sequence<std::size_t,RANKS...>,
+                            EXCLUDED_IDS...>& lo)
     {
         const typename SOURCE::value_t* ptr;
         if constexpr (SOURCE::is_view) ptr = lo.source().data();
