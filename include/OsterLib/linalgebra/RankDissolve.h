@@ -5,71 +5,105 @@
 #include "OsterLib/linalgebra/definitions.h"
 
 namespace linalgebra{
+    template<typename OBJECT,std::size_t SKIP>
+    struct DropRanks;
+
     namespace __detail__{
-        template<bool VIEW,typename VALUE_T,bool CONST,std::size_t First,std::size_t... RANKS>
-        struct LORankDropper;
 
-        template<bool VIEW,typename VALUE_T,bool CONST,std::size_t... RANKS>
-        struct LORankDropper<VIEW,VALUE_T,CONST,0,RANKS...>{
-            using type = LinearObject<VIEW,VALUE_T,CONST,RANKS...>;
+    template<std::size_t SKIP,std::size_t... IS>
+    struct DropFirst;
+
+    template<std::size_t SKIP>
+    struct DropFirst<SKIP> {
+        using sequence = std::integer_sequence<std::size_t>;
+    };
+
+    template<std::size_t FIRST,std::size_t... REST>
+    struct DropFirst<0,FIRST,REST...>{
+        using sequence = std::integer_sequence<std::size_t,FIRST,REST...>;
+    };
+
+    template<std::size_t SKIP,std::size_t FIRST,std::size_t... REST>
+    struct DropFirst<SKIP,FIRST,REST...>{
+        using sequence = typename DropFirst<SKIP-1,REST...>::sequence;
+    };
+
+    namespace FromIntegerSequence{
+        template<std::size_t SKIP,typename IS>
+        struct DropFirst;
+
+        template<std::size_t SKIP,std::size_t... REST>
+        struct DropFirst<SKIP,std::integer_sequence<std::size_t,REST...>>{
+            using sequence = typename ::linalgebra::__detail__::DropFirst<SKIP,REST...>::sequence;
         };
+    }
+        namespace __helper__{
+            template<typename LSO, std::size_t SKIP, bool IsSub>
+            struct DropRanks;
 
-        template<bool VIEW,typename VALUE_T,bool CONST,std::size_t SKIP,std::size_t FIRST,std::size_t... RANKS>
-        struct LORankDropper<VIEW,VALUE_T,CONST,SKIP,FIRST,RANKS...>:
-            LORankDropper<VIEW,VALUE_T,CONST,SKIP-1,RANKS...>{};
-
-        template<typename LSO,std::size_t First,std::size_t... RANKS>
-        struct LSORankDropper;
-
-        template<typename LSO>
-        struct LSORankDropper<LSO, 0> {};
-
-        namespace wrapper{
-            template<typename LSO, typename Source, bool IsSub, std::size_t FIRST, std::size_t... RANKS>
-            struct LSORebuild;
-
-            template<typename LSO, bool V, typename VT, bool C, std::size_t... SR,
-                    std::size_t FIRST, std::size_t... RANKS>
-            struct LSORebuild<LSO, LinearObject<V, VT, C, SR...>, false, FIRST, RANKS...> {
-                using type = LinearObject<V, VT, C, FIRST, RANKS...>;
+            template<typename LSO, std::size_t SKIP>
+            struct DropRanks<LSO,SKIP,true>{
+                static_assert(isLinearObject<typename LSO::source_type>::value || 
+                    isLinearSubObject<typename LSO::source_type>::value,
+                    "Only LinearObject or LinearSubObject can be source of LinearSubObject");
+                using type = ::linalgebra::FromIntegerSequence::LinearSubObject<
+                        typename ::linalgebra::DropRanks<typename LSO::source_type,SKIP>::type,
+                    typename FromIntegerSequence::DropFirst<SKIP,
+                        typename LSO::isequence_excluded_idx>::sequence>;
             };
 
-            template<typename LSO, typename S, typename SR, std::size_t... SE,
-                    std::size_t FIRST, std::size_t... RANKS>
-            struct LSORebuild<LSO, LinearSubObject<S, SR, SE...>, true, FIRST, RANKS...> {
-                using type = FromIntegerSequence::LinearSubObject<
-                    LSO, std::integer_sequence<std::size_t, FIRST, RANKS...>,
-                    typename LSO::isequence_excluded_idx>;
+            template<typename LO, std::size_t SKIP>
+            struct DropRanks<LO,SKIP,false>{
+                using type = ::linalgebra::FromIntegerSequence::LinearObject<
+                    LO::is_view,
+                    typename LO::value_t,
+                    typename FromIntegerSequence::DropFirst<SKIP,
+                    typename LO::isequence_ranks>::sequence>;
             };
-        }
-
-        template<typename LSO, std::size_t FIRST,std::size_t... RANKS>
-        struct LSORankDropper<LSO, 0, FIRST, RANKS...> {
-            static_assert(isLinearSubObject<LSO>::value);
-            using source_type = typename LSO::source_type;
-            using type = typename wrapper::LSORebuild<
-                LSO, source_type,
-                isLinearSubObject<source_type>::value,
-                FIRST, RANKS...>::type;
-        };
-
-        template<typename LSO, std::size_t SKIP, std::size_t FIRST, std::size_t... RANKS>
-        struct LSORankDropper<LSO, SKIP, FIRST, RANKS...>
-            : LSORankDropper<LSO, SKIP - 1, RANKS...> {};
-
-        namespace FromIntegerSequence{
-            template<typename LSO,std::size_t SKIP,typename RANKS>
-            struct LSORankDropperImpl;
-
-
-            template<typename LSO,std::size_t SKIP,std::size_t... RANKS>
-            struct LSORankDropperImpl<LSO,SKIP,std::integer_sequence<std::size_t,RANKS...>>{
-                using type = ::linalgebra::__detail__::LSORankDropper<LSO,SKIP,RANKS...>;
-            };
-
-            template<typename LSO,std::size_t SKIP,typename RANKS>
-            using LSORankDropper = typename __detail__::FromIntegerSequence::
-                    LSORankDropperImpl<LSO,SKIP,RANKS>::type;
         }
     }
+
+    template<typename OBJECT,std::size_t SKIP>
+    struct DropRanks{
+        using type = typename 
+            __detail__::__helper__::
+            DropRanks<OBJECT,SKIP,isLinearSubObject<OBJECT>::value>::type;
+    };
+
+    template<typename SOURCE,std::size_t... EXCLUDE_SOURCE_IDS>
+    struct ResolveRanks{
+        static_assert(sizeof...(EXCLUDE_SOURCE_IDS)<=SOURCE::order());
+        static_assert([](){
+            std::array<std::size_t,sizeof...(EXCLUDE_SOURCE_IDS)> excluded{EXCLUDE_SOURCE_IDS...};
+            for(std::size_t i=0;i<SOURCE::order();++i){
+                if(i>=excluded.size())
+                    continue;
+                if(SOURCE::ranks()[i]<excluded[i])
+                    return false;
+            }
+            return true;
+        }());
+        using ranks = 
+            decltype([](){
+                constexpr std::array<std::size_t,sizeof...(EXCLUDE_SOURCE_IDS)> excluded{EXCLUDE_SOURCE_IDS...};
+                constexpr std::array<std::size_t,SOURCE::order()> ranks_result = [&excluded](){
+                    std::array<std::size_t,SOURCE::order()> result{};
+                    for(std::size_t i=0;i<result.size();++i){
+                        if(i<excluded.size()){
+                            if(excluded[i]>0)
+                                result[i] = SOURCE::ranks()[i]-1;
+                            else result[i] = SOURCE::ranks()[i];
+                        }
+                        else result[i] = SOURCE::ranks()[i];
+                    }
+                    return result;
+                }();
+                return [&ranks_result]<std::size_t... DIM>(std::index_sequence<DIM...>){
+                    return std::integer_sequence<std::size_t,ranks_result[DIM]...>();
+                }(std::make_index_sequence<SOURCE::order()>());
+            }());
+    };
 }
+
+static_assert(linalgebra::__detail__::FromIntegerSequence::DropFirst<1,
+    std::integer_sequence<std::size_t,1,2,2,3,4,5>>::sequence::size()==5);

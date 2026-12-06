@@ -27,56 +27,56 @@ namespace linalgebra{
         }
     } // namespace detail
 
-    template<bool VIEW, typename VALUE_T, bool CONST, std::size_t... RANKS>
-    void print(const LinearObject<VIEW, VALUE_T, CONST, RANKS...>& lo,
+    template<bool VIEW, typename VALUE_T, std::size_t... RANKS>
+    void print(const LinearObject<VIEW, VALUE_T, RANKS...>& lo,
             std::ostream& os = std::cout)
     {
         constexpr std::size_t dims = sizeof...(RANKS);
         constexpr std::array<std::size_t, dims> ranks{RANKS...};
 
-        const VALUE_T* ptr;
-        if constexpr (VIEW) ptr = lo.data();           // view: T*
-        else                ptr = lo.data().data();    // owner: std::array::data()
+        const VALUE_T* ptr = lo.data();
 
         detail::print_rec(os, ptr, ranks.data(), 0, dims);
         os << '\n';
     }
 
     // Опционально — operator<<
-    template<bool VIEW, typename VALUE_T, bool CONST, std::size_t... RANKS>
+    template<bool VIEW, typename VALUE_T, std::size_t... RANKS>
     std::ostream& operator<<(std::ostream& os,
-                            const LinearObject<VIEW, VALUE_T, CONST, RANKS...>& lo)
+                            const LinearObject<VIEW, VALUE_T, RANKS...>& lo)
     {
         constexpr std::size_t dims = sizeof...(RANKS);
         constexpr std::array<std::size_t, dims> ranks{RANKS...};
 
-        const VALUE_T* ptr;
-        if constexpr (VIEW) ptr = lo.data();
-        else                ptr = lo.data().data();
+        const VALUE_T* ptr = lo.data();
 
         detail::print_rec(os, ptr, ranks.data(), 0, dims);
         return os;
     }
 
-    template<typename SOURCE, std::size_t... RANKS, std::size_t... EXCLUDED_IDS>
+    // void print(auto val,std::ostream& os = std::cout){
+    //     static_assert(std::is_trivial_v<decltype(val)>,"Must be trivial");
+    //     os<<val;
+    //     os.flush();
+    // }
+
+    template<typename SOURCE, std::size_t... EXCLUDED_IDS>
     void print(const LinearSubObject<SOURCE,
-                std::integer_sequence<std::size_t,RANKS...>,
                 EXCLUDED_IDS...>& lo,
             std::ostream& os = std::cout)
     {
         [&lo,&os]<std::size_t... IDS>(std::index_sequence<IDS...>){
             os << '[';
-            ((print(lo.template element<IDS>(),os),os<<", "),...);
+            ((print(lo.template element<IDS+1>(),os),os<<", "),...);
             os << ']';
         }(std::make_index_sequence<lo.ranks()[0]>());
         os << '\n';
     }
 
     // Опционально — operator<<
-    template<typename SOURCE, std::size_t... RANKS, std::size_t... EXCLUDED_IDS>
+    template<typename SOURCE,std::size_t... EXCLUDED_IDS>
     std::ostream& operator<<(std::ostream& os,
                             const LinearSubObject<SOURCE,
-                            std::integer_sequence<std::size_t,RANKS...>,
                             EXCLUDED_IDS...>& lo)
     {
         const typename SOURCE::value_t* ptr;
