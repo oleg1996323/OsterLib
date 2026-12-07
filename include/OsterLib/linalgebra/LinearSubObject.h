@@ -39,18 +39,20 @@ namespace linalgebra{
         template<typename S, std::size_t...> friend class LinearSubObject;
         template<bool, typename, std::size_t...> friend class LinearObject;
         template<std::size_t... IDS>
-        static consteval std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
+        //@todo return consteval
+        static std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
+            std::size_t parent_offset = 
+                SOURCE_TYPE::compute_offset(std::integer_sequence<std::size_t,IDS...>());
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{(IDS-1)...};
             constexpr std::array<std::size_t, isequence_excluded_idx::size()> excl{EXCLUDE_SOURCE_IDS...};
-            constexpr auto parent_ids = [&]<std::size_t... Idx>(std::index_sequence<Idx...>) {
-                return std::array<std::size_t, sizeof...(IDS)>{
-                    ((Idx < excl.size() && ids[Idx] >= excl[Idx]) ? ids[Idx] + 2 : ids[Idx] + 1)...
-                };
-            }(std::make_index_sequence<sizeof...(IDS)>());
-            return [&parent_ids]<std::size_t... PAR>(std::index_sequence<PAR...>){
-                return SOURCE_TYPE::template compute_offset(
-                    std::integer_sequence<std::size_t, parent_ids[PAR]...>());
-            }(std::make_index_sequence<sizeof...(IDS)>());
+            std::size_t idx = 0;
+            for (std::size_t k = 0; k < base::order_; ++k) {
+                const std::size_t v = (k < sizeof...(IDS)) ? 
+                    ((k < excl.size() && ids[k] >= excl[k]) ? ids[k] + 1 : ids[k]) : 
+                    0;
+                idx = idx * base::ranks_[k] + v;
+            }
+            return idx+parent_offset;
         }
         static std::size_t dynamic_compute_offset(std::size_t id) noexcept {
             return base::ranks_[0] * id; //@todo
@@ -97,7 +99,7 @@ namespace linalgebra{
             static_assert(sizeof...(IDS) <= base::order_, "too many indices");
             static_assert(bounds_ok<IDS...>(), "index out of bounds");
             using Arg_t = std::decay_t<decltype(data_.template element<IDS...>())>;
-            if constexpr (isLinearObject<Arg_t>::value && 
+            if constexpr (isLinearObject<Arg_t>::value || 
                 isLinearSubObject<Arg_t>::value) 
                 if constexpr(Arg_t::isequence_ranks::size() == 0)
                     return *(data() + compute_offset(std::integer_sequence<std::size_t, IDS...>()));
@@ -107,7 +109,7 @@ namespace linalgebra{
                     using Result = FromIntegerSequence::LinearSubObject<Arg_t, NewExcl>;
                     return Result(data_.template element<IDS...>());
                 }
-            else return data_.template element<IDS...>();
+            else return *(data() + compute_offset(std::integer_sequence<std::size_t, IDS...>()));
         }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() noexcept{
@@ -124,7 +126,7 @@ namespace linalgebra{
                     using Result = FromIntegerSequence::LinearSubObject<Arg_t, NewExcl>;
                     return Result(data_.template element<IDS...>());
                 }
-            else return data_.template element<IDS...>();
+            else return *(data() + compute_offset(std::integer_sequence<std::size_t, IDS...>()));
         }
         auto element(std::size_t id) const{
             typename DropRanks<LinearSubObject,1>::type result;

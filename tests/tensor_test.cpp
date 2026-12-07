@@ -102,6 +102,23 @@ TEST(LinAlgebra,TransposeTest_Tensor_5_Rank_1){
 
 TEST(LinAlgebra,SubObjectTest_Init){
     linalgebra::LinearObject<false, long double,4, 4> t;
+    t.element<1,1>() = 1;
+    t.element<1,2>() = 2;
+    t.element<1,3>() = 3;
+    t.element<1,4>() = 4;
+    t.element<2,1>() = 5;
+    t.element<2,2>() = 6;
+    t.element<2,3>() = 7;
+    t.element<2,4>() = 8;
+    t.element<3,1>() = 9;
+    t.element<3,2>() = 10;
+    t.element<3,3>() = 11;
+    t.element<3,4>() = 12;
+    t.element<4,1>() = 13;
+    t.element<4,2>() = 14;
+    t.element<4,3>() = 15;
+    t.element<4,4>() = 16;
+
     auto so = t.subobject<2,2>();
     // flat: i*16 + j*8 + k*4 + l*2 + m
     so.element<1>();
