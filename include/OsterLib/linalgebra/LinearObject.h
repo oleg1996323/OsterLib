@@ -23,7 +23,7 @@ namespace linalgebra{
             as_vector(const std::array<VT,D>& data);
         private:
         template<std::size_t... IDS>
-        static std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
+        static consteval std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{(IDS-1)...};
             std::size_t idx = 0;
             for (std::size_t k = 0; k < base::order_; ++k) {
@@ -192,16 +192,16 @@ namespace linalgebra{
             return base::order_;
         }
         template<std::size_t... EXCLUDE>
-        constexpr LinearSubObject<LinearObject<VIEW,VALUE_T,RANKS...>,
+        constexpr LinearSubObject<LinearObject<true, const VALUE_T, RANKS...>,
             EXCLUDE...> subobject() const{
-            return LinearSubObject<LinearObject<VIEW,VALUE_T,RANKS...>,
-                EXCLUDE...>(*this);
+            return LinearSubObject<LinearObject<true, const VALUE_T, RANKS...>,
+                EXCLUDE...>(take_view());
         }
         template<std::size_t... EXCLUDE>
-        constexpr LinearSubObject<LinearObject<VIEW,VALUE_T,RANKS...>,
-                EXCLUDE...> subobject(){
-            return LinearSubObject<LinearObject<VIEW,VALUE_T,RANKS...>,
-                EXCLUDE...>(*this);
+        constexpr LinearSubObject<LinearObject<true, const VALUE_T, RANKS...>,
+            EXCLUDE...> subobject(){
+            return LinearSubObject<LinearObject<true, const VALUE_T, RANKS...>,
+                EXCLUDE...>(take_view());
         }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() const noexcept{

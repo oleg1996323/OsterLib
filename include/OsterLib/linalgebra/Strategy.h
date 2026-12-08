@@ -1,6 +1,6 @@
 #pragma once
 #include "OsterLib/linalgebra/definitions.h"
-
+#include "OsterLib/linalgebra/output.h"
 
 namespace linalgebra{
     struct Strategy{};
@@ -202,22 +202,29 @@ namespace linalgebra{
     };
 
     struct Determinant:Strategy{
-        template<bool VIEW,typename VALUE_T,std::size_t DIM>
-        long double operator()(const LinearObject<VIEW,VALUE_T,DIM,DIM>& lo) const
-        {
-            if constexpr(DIM==2)
-                return lo.template element<0,0>()*lo.template element<1,1>()-
-                    lo.template element<0,1>()*lo.template element<1,0>();
-            else if constexpr(DIM==3)
-                return lo.template element<0,0>()*(lo.template element<1,1>()*lo.template element<2,2>()-
-                lo.template element<2,1>()*lo.template element<1,2>())+
-                lo.template element<0,1>*(lo.template element<1,2>()*lo.template element<2,0>()-
-                lo.template element<1,0>()*lo.template element<2,2>())+
-                lo.template element<0,2>*(lo.template element<1,0>()*lo.template element<2,1>()-
-                lo.template element<2,0>()*lo.template element<1,1>());
+        template<typename OBJECT>
+        constexpr long double operator()(const OBJECT& lo) const
+        {   
+            static_assert(isLinearObject<OBJECT>::value || isLinearSubObject<OBJECT>::value,
+                    "Must be LinearObject or LinearSubObject");
+            static_assert(OBJECT::order()==2,"Only matrix supported");
+            static_assert(OBJECT::ranks()[0]==OBJECT::ranks()[1],"Matrix must be square");
+            using value_t = typename OBJECT::value_t;
+            static_assert(std::is_scalar_v<value_t>?std::is_signed_v<value_t>:true,
+                "Scalar types must be signed");
+            if constexpr(OBJECT::ranks()[0]==2)
+                return lo.template element<1,1>()*lo.template element<2,2>()-
+                    lo.template element<1,2>()*lo.template element<2,1>();
             else {
-                // for
-                // for(lo.element(0))
+                return [&]<std::size_t... IDS1>(std::index_sequence<IDS1...>){
+                    value_t mp = -1;
+                    auto calc = [&]<std::size_t ID>(){
+                        std::cout<<"multiply of: "<<lo.template element<1,ID>()<<" and determinant \n";
+                        print(lo.template subobject<1,ID>()),std::cout<<std::endl;
+                        return lo.template element<1,ID>()*Determinant{}(lo.template subobject<1,ID>());
+                    };
+                    return (((mp*(-1))*calc.template operator()<IDS1+1>())+...+0);
+                }(std::make_index_sequence<OBJECT::ranks()[0]>());
             }
         }
     };

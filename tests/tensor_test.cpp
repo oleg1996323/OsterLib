@@ -100,6 +100,123 @@ TEST(LinAlgebra,TransposeTest_Tensor_5_Rank_1){
     //[[84, 100], [148, 164]]
 }
 
+namespace {
+    // Заполняет матрицу из 2D-массива: element<r,c> соответствует vals[r-1][c-1]
+    // (первый ранг — самый значимый, значит раскладка row-major).
+    template<std::size_t N>
+    linalgebra::LinearObject<false, long double, N, N>
+    make_matrix(const long double (&vals)[N][N]){
+        linalgebra::LinearObject<false, long double, N, N> m;
+        for(std::size_t r = 0; r < N; ++r)
+            for(std::size_t c = 0; c < N; ++c)
+                m.array()[r * N + c] = vals[r][c];
+        return m;
+    }
+}
+
+TEST(LinAlgebra, Determinant_2x2){
+    auto m = make_matrix<2>({{1, 2},
+                             {3, 4}});
+    // 1*4 - 2*3 = -2
+    EXPECT_NEAR(linalgebra::Determinant()(m), -2.0L, 1e-12L);
+}
+
+TEST(LinAlgebra, Determinant_2x2_Identity){
+    auto m = make_matrix<2>({{1, 0},
+                             {0, 1}});
+    EXPECT_NEAR(linalgebra::Determinant()(m), 1.0L, 1e-12L);
+}
+
+TEST(LinAlgebra, Determinant_3x3){
+    auto m = make_matrix<3>({{1, 2, 3},
+                             {0, 1, 4},
+                             {5, 6, 0}});
+    // 1*(1*0-4*6) - 2*(0*0-4*5) + 3*(0*6-1*5) = -24 + 40 - 15 = 1
+    EXPECT_NEAR(linalgebra::Determinant()(m), 1.0L, 1e-12L);
+}
+
+TEST(LinAlgebra, Determinant_3x3_Singular){
+    auto m = make_matrix<3>({{1, 2, 3},
+                             {4, 5, 6},
+                             {7, 8, 9}});
+    // строки линейно зависимы (r3 = 2*r2 - r1) -> 0
+    EXPECT_NEAR(linalgebra::Determinant()(m), 0.0L, 1e-12L);
+}
+
+TEST(LinAlgebra, Determinant_4x4){
+    auto m = make_matrix<4>({{1, 0, 2, -1},
+                             {3, 0, 0,  5},
+                             {2, 1, 4, -3},
+                             {1, 0, 5,  0}});
+    // Разложение по второму столбцу: единственный ненулевой элемент (3,2),
+    // cofactor = (-1)^5 * det[[1,2,-1],[3,0,5],[1,5,0]] = -1 * (-30) = 30
+    EXPECT_NEAR(linalgebra::Determinant()(m), 30.0L, 1e-9L);
+}
+
+TEST(LinAlgebra, Determinant_4x4_Identity){
+    auto m = make_matrix<4>({{1, 0, 0, 0},
+                             {0, 1, 0, 0},
+                             {0, 0, 1, 0},
+                             {0, 0, 0, 1}});
+    EXPECT_NEAR(linalgebra::Determinant()(m), 1.0L, 1e-12L);
+}
+
+TEST(LinAlgebra, Determinant_5x5_Triangular){
+    auto m = make_matrix<5>({{2, 0, 0, 0, 0},
+                             {1, 3, 0, 0, 0},
+                             {0, 1, 4, 0, 0},
+                             {1, 0, 1, 5, 0},
+                             {2, 1, 0, 1, 6}});
+    // Нижнетреугольная: det = 2*3*4*5*6 = 720
+    EXPECT_NEAR(linalgebra::Determinant()(m), 720.0L, 1e-7L);
+}
+
+TEST(LinAlgebra, Determinant_5x5_PermutationLike){
+    // 5x5 с антидиагональю: det = sign * prod.
+    // Перестановка, переводящая (1..5) в (5..1), имеет знак (-1)^(5*4/2) = +1,
+    // элементы антидиагонали 1,2,3,4,5 -> det = 120.
+    auto m = make_matrix<5>({{0, 0, 0, 0, 1},
+                             {0, 0, 0, 2, 0},
+                             {0, 0, 3, 0, 0},
+                             {0, 4, 0, 0, 0},
+                             {5, 0, 0, 0, 0}});
+    EXPECT_NEAR(linalgebra::Determinant()(m), 120.0L, 1e-7L);
+}
+
+TEST(LinAlgebra, Determinant_On_SubObject){
+    auto m = make_matrix<4>({{1, 0, 2, -1},
+                             {3, 0, 0,  5},
+                             {2, 1, 4, -3},
+                             {1, 0, 5,  0}});
+    // Исключаем строку 4 и столбец 4 (индексация с 1):
+    // остаётся [[1,0,2],[3,0,0],[2,1,4]] -> det = 6
+    auto so = m.subobject<4, 4>();
+    static_assert(std::decay_t<decltype(so)>::ranks()[0] == 3);
+    static_assert(std::decay_t<decltype(so)>::ranks()[1] == 3);
+    EXPECT_NEAR(linalgebra::Determinant()(so), 6.0L, 1e-12L);
+}
+
+TEST(LinAlgebra, Determinant_On_View){
+    auto m = make_matrix<3>({{1, 2, 3},
+                             {0, 1, 4},
+                             {5, 6, 0}});
+    auto v = m.take_view();
+    EXPECT_NEAR(linalgebra::Determinant()(v), 1.0L, 1e-12L);
+}
+
+TEST(LinAlgebra, Determinant_Linearity_Column_Swap){
+    // Перестановка двух столбцов меняет знак детерминанта.
+    auto m  = make_matrix<3>({{1, 2, 3},
+                              {0, 1, 4},
+                              {5, 6, 0}});
+    auto sw = make_matrix<3>({{3, 2, 1},
+                              {4, 1, 0},
+                              {0, 6, 5}});
+    auto d1 = linalgebra::Determinant()(m);
+    auto d2 = linalgebra::Determinant()(sw);
+    EXPECT_NEAR(d1, -d2, 1e-12L);
+}
+
 TEST(LinAlgebra,SubObjectTest_Init){
     linalgebra::LinearObject<false, long double,4, 4> t;
     t.element<1,1>() = 1;
@@ -122,6 +239,7 @@ TEST(LinAlgebra,SubObjectTest_Init){
     auto so = t.subobject<2,2>();
     // flat: i*16 + j*8 + k*4 + l*2 + m
     so.element<1>();
+    linalgebra::print(t);
     linalgebra::print(so);
     //[[84, 100], [148, 164]]
 }

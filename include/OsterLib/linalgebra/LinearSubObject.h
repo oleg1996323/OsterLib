@@ -40,19 +40,17 @@ namespace linalgebra{
         template<bool, typename, std::size_t...> friend class LinearObject;
         template<std::size_t... IDS>
         //@todo return consteval
-        static std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
-            std::size_t parent_offset = 
+        static consteval std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
+            std::size_t offset = 
                 SOURCE_TYPE::compute_offset(std::integer_sequence<std::size_t,IDS...>());
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{(IDS-1)...};
-            constexpr std::array<std::size_t, isequence_excluded_idx::size()> excl{EXCLUDE_SOURCE_IDS...};
-            std::size_t idx = 0;
+            constexpr std::array<std::size_t, isequence_excluded_idx::size()> excl{(EXCLUDE_SOURCE_IDS-1)...};
             for (std::size_t k = 0; k < base::order_; ++k) {
-                const std::size_t v = (k < sizeof...(IDS)) ? 
-                    ((k < excl.size() && ids[k] >= excl[k]) ? ids[k] + 1 : ids[k]) : 
+                offset += (k < sizeof...(IDS)) ? 
+                    ((k < excl.size() && ids[k] >= excl[k]) ? 1 : 0) : 
                     0;
-                idx = idx * base::ranks_[k] + v;
             }
-            return idx+parent_offset;
+            return offset;
         }
         static std::size_t dynamic_compute_offset(std::size_t id) noexcept {
             return base::ranks_[0] * id; //@todo
@@ -93,6 +91,18 @@ namespace linalgebra{
                 
         static constexpr std::size_t order() noexcept{
             return base::order_;
+        }
+        template<std::size_t... EXCLUDE>
+        constexpr LinearSubObject<LinearSubObject,
+            EXCLUDE...> subobject() const{
+            return LinearSubObject<LinearSubObject,
+                EXCLUDE...>(*this);
+        }
+        template<std::size_t... EXCLUDE>
+        constexpr LinearSubObject<LinearSubObject,
+                EXCLUDE...> subobject(){
+            return LinearSubObject<LinearSubObject,
+                EXCLUDE...>(*this);
         }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() const noexcept{
