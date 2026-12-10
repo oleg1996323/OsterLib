@@ -23,7 +23,7 @@ namespace linalgebra{
             as_vector(const std::array<VT,D>& data);
         private:
         template<std::size_t... IDS>
-        static consteval std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
+        static std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{(IDS-1)...};
             std::size_t idx = 0;
             for (std::size_t k = 0; k < base::order_; ++k) {

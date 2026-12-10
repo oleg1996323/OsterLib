@@ -217,13 +217,12 @@ namespace linalgebra{
                     lo.template element<1,2>()*lo.template element<2,1>();
             else {
                 return [&]<std::size_t... IDS1>(std::index_sequence<IDS1...>){
-                    value_t mp = -1;
                     auto calc = [&]<std::size_t ID>(){
                         std::cout<<"multiply of: "<<lo.template element<1,ID>()<<" and determinant \n";
                         print(lo.template subobject<1,ID>()),std::cout<<std::endl;
                         return lo.template element<1,ID>()*Determinant{}(lo.template subobject<1,ID>());
                     };
-                    return (((mp*(-1))*calc.template operator()<IDS1+1>())+...+0);
+                    return (((IDS1 % 2 ? -1.0L : 1.0L)*calc.template operator()<IDS1+1>())+...+0);
                 }(std::make_index_sequence<OBJECT::ranks()[0]>());
             }
         }
