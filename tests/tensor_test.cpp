@@ -244,6 +244,75 @@ TEST(LinAlgebra,SubObjectTest_Init){
     //[[84, 100], [148, 164]]
 }
 
+TEST(LinAlgebra,GaussTest){
+    using namespace linalgebra;
+    LinearObject<false,long double,4,4> lo;
+    lo[1][1]=1;
+    lo[1][2]=2;
+    lo[1][3]=3;
+    lo[1][4]=4;
+    lo[2][1]=5;
+    lo[2][2]=0;
+    lo[2][3]=0;
+    lo[2][4]=4;
+    lo[3][1]=9;
+    lo[3][2]=0;
+    lo[3][3]=11;
+    lo[3][4]=12;
+    lo[4][1]=13;
+    lo[4][2]=14;
+    lo[4][3]=15;
+    lo[4][4]=16;
+
+    print(GaussUpperTriangle()(lo));
+}
+
+TEST(LinAlgebra,SubObject_Print){
+    using namespace linalgebra;
+    LinearObject<false,long double,3,3,3> lo;
+    lo[1][1][1]=1;
+    lo[1][1][2]=2;
+    lo[1][1][3]=3;
+    lo[1][2][1]=4;
+    lo[1][2][2]=5;
+    lo[1][2][3]=6;
+    lo[1][3][1]=7;
+    lo[1][3][2]=8;
+    lo[1][3][3]=9;
+    lo[2][1][1]=10;
+    lo[2][1][2]=11;
+    lo[2][1][3]=12;
+    lo[2][2][1]=13;
+    lo[2][2][2]=14;
+    lo[2][2][3]=15;
+    lo[2][3][1]=16;
+    lo[2][3][2]=17;
+    lo[2][3][3]=18;
+    lo[3][1][1]=19;
+    lo[3][1][2]=20;
+    lo[3][1][3]=21;
+    lo[3][2][1]=22;
+    lo[3][2][2]=23;
+    lo[3][2][3]=24;
+    lo[3][3][1]=25;
+    lo[3][3][2]=26;
+    lo[3][3][3]=27;
+    auto lso = lo.subobject<2,2,2>();
+    LinearObject<false,long double,2,2,2> other_lo;
+    other_lo[1][1][1]=1;
+    other_lo[1][1][2]=3;
+    other_lo[1][2][1]=7;
+    other_lo[1][2][2]=9;
+    other_lo[2][1][1]=19;
+    other_lo[2][1][2]=21;
+    other_lo[2][2][1]=25;
+    other_lo[2][2][2]=27;
+    EXPECT_EQ(other_lo,lso);
+    std::ostringstream os;
+    print(lso,os);
+    EXPECT_EQ(os.str(),"[[[1, 3],\n [7, 9]],\n [[19, 21],\n [25, 27]]]\n");
+}
+
 namespace linalgebra{
     using x = DropRanks<LinearObject<false,int,4,4,4,4>,1>::type;
     static_assert(isLinearSubObject<LinearSubObject<LinearObject<true,int,4,4,4,4>,1>>::value);

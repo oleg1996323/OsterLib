@@ -6,22 +6,11 @@
 #include <iterator>
 #include <stdexcept>
 
-namespace std{
-    template<typename ERRC>
-    error_code make_error_code(ERRC code) noexcept{
-        static_assert(std::is_error_code_enum_v<ERRC> && 
-                std::is_enum_v<ERRC> && 
-                !std::is_same_v<errc,ERRC> && 
-                !std::is_same_v<errc,io_errc>);
-        return std::make_error_code(code);
-    }
-}
-
 namespace osterlib{
 
 template<typename ERRC>
 std::error_code make_error_code(ERRC errc) noexcept{
-    return std::make_error_code<ERRC>(errc);
+    return std::make_error_code(errc);
 }
 
 class Field{

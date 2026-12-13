@@ -4,6 +4,7 @@
 #include "OsterLib/traits.h"
 #include "OsterLib/linalgebra/output.h"
 #include <iostream>
+#include "OsterLib/linalgebra/error.h"
 #include <cassert>
 
 namespace linalgebra{
@@ -45,7 +46,7 @@ namespace linalgebra{
             constexpr std::array<std::size_t, isequence_excluded_idx::size()> excl{EXCLUDE_SOURCE_IDS...};
             constexpr auto parent_ids = [&]<std::size_t... Idx>(std::index_sequence<Idx...>) {
                 return std::array<std::size_t, sizeof...(IDS)>{
-                    ((Idx < excl.size() && ids[Idx] >= excl[Idx] - 1) ? ids[Idx] + 1 : ids[Idx])...
+                    ((Idx < excl.size() && excl[Idx]>0 && ids[Idx] >= excl[Idx] - 1) ? ids[Idx] + 1 : ids[Idx])...
                 };
             }(std::make_index_sequence<sizeof...(IDS)>());
             return [&parent_ids]<std::size_t... PAR>(std::index_sequence<PAR...>){
@@ -54,9 +55,11 @@ namespace linalgebra{
             }(std::make_index_sequence<sizeof...(IDS)>());
         }
         static std::size_t dynamic_compute_offset(std::size_t id) noexcept {
-            return base::ranks_[0] * id; //@todo
+            constexpr std::array<std::size_t,sizeof...(EXCLUDE_SOURCE_IDS)> exclude{EXCLUDE_SOURCE_IDS...};
+            if(exclude[0]>0 && id>=exclude[0]-1)
+                return source_type::dynamic_compute_offset(id+1);
+            else return source_type::dynamic_compute_offset(id);
         }
-        //for tests
         public:
         template<std::size_t... IDS>
         static constexpr bool bounds_ok() noexcept {
@@ -147,6 +150,47 @@ namespace linalgebra{
             typename DropRanks<LinearSubObject,1>::type result;
             result.data_ = data()+dynamic_compute_offset(id);
             return result;
+        }
+        auto operator[](std::size_t id) const{
+            static_assert(base::order_>0);
+            if(id>ranks()[0]){
+                using namespace osterlib::linalgebra;
+                using namespace std::string_literals;
+                throw osterlib::ContextedError(errc::index_out_of_rank,
+                    "passed index: "s+std::to_string(id));
+            }
+            if(id==0){
+                using namespace osterlib::linalgebra;
+                using namespace std::string_literals;
+                throw osterlib::ContextedError(errc::invalid_element_indexes,
+                    "passed index: "s+std::to_string(id)+"Could't be 0.");
+            }
+            id-=1;
+            if constexpr(base::order_>1){
+                using View_t = FromIntegerSequence::LinearObject<true,
+                    std::add_const_t<typename SOURCE_TYPE::value_t>,
+                    typename __detail__::FromIntegerSequence::DropFirst<
+                        1, typename SOURCE_TYPE::isequence_ranks>::sequence>;
+                using NewExcl = typename __detail__::FromIntegerSequence::DropFirst<
+                    1, isequence_excluded_idx>::sequence;
+                using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
+                View_t result;
+                result.data_ = data() + dynamic_compute_offset(id);
+                return result;
+            }
+            else {
+                return *(data_.data() + dynamic_compute_offset(id));
+            }
+        }
+
+        auto operator[](std::size_t id){
+            using const_result_t = decltype(std::declval<const LinearSubObject>().operator[](id));
+            if constexpr(isLinearSubObject<const_result_t>::value){
+                typename DropRanks<LinearSubObject,1>::type result;
+                result.data_ = const_cast<typename base::value_t*>(static_cast<const LinearSubObject&>(*this)[id].data());
+                return result;
+            }
+            else return const_cast<typename base::value_t&>(static_cast<const LinearSubObject&>(*this)[id]);
         }
     };
 

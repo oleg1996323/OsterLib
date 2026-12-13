@@ -18,6 +18,11 @@ namespace linalgebra{
     template<typename LO,std::size_t... IDS>
     class LinearSubObject;
 
+    namespace dynamic{
+        template<typename VALUE_T>
+        class LinearObject;
+    }
+
     namespace FromIntegerSequence{
         template<bool VIEW, typename VALUE_T,  typename RANKS>
         struct ToLOImpl{
@@ -86,6 +91,12 @@ namespace linalgebra{
         using value_t = VT;
         using isequence_ranks = std::integer_sequence<std::size_t,R...>;
     };
+
+    template<typename LO>
+    struct isDynamicLinearObject:std::false_type{};
+
+    template<typename VALUE_T>
+    struct isDynamicLinearObject<dynamic::LinearObject<VALUE_T>>:std::true_type{};
 
     template<std::size_t DIM, bool VIEW,typename VALUE_T>
     using Vector = LinearObject<VIEW,VALUE_T,DIM>;

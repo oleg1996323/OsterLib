@@ -26,7 +26,21 @@ namespace linalgebra{
             using result_t = LinearObject<false,std::common_type_t<VAL1,VAL2>,RANKS...>;
             result_t result = {};
             for(std::size_t i=0;i<LinearObject<V1,VAL1,RANKS...>::total();++i)
-                result.array()[i]=lo1.array()[i]-lo2.array()[i];
+                result.array()[i]=*(lo1.data()+i)-*(lo2.data()+i);
+            return result;
+        }
+    };
+
+    struct ScalarProduct:Strategy{
+        template<typename SCALAR_T,bool V,typename VAL,
+            std::size_t... RANKS>
+        auto operator()(const LinearObject<V,VAL,RANKS...>& lo,
+                const SCALAR_T& scalar) const
+        {
+            using result_t = LinearObject<false,VAL,RANKS...>;
+            result_t result = {};
+            for(std::size_t i=0;i<LinearObject<V,VAL,RANKS...>::total();++i)
+                result.array()[i]=*(lo.data()+i)*scalar;
             return result;
         }
     };
@@ -201,6 +215,33 @@ namespace linalgebra{
         }
     };
 
+    struct GaussUpperTriangle:Strategy{
+        template<bool VIEW,typename VALUE_T,std::size_t... RANKS>
+        LinearObject<false,VALUE_T,RANKS...> operator()(const LinearObject<VIEW,VALUE_T,RANKS...>& lo) const{
+            LinearObject<false,VALUE_T,RANKS...> result(lo);
+            constexpr std::size_t last = result.ranks()[0];
+            for(std::size_t cur=1;cur<last;++cur){
+                auto current_row = result.element(cur);
+                auto& current_element = current_row.element(cur);
+                for(std::size_t to_change=cur+1;
+                    to_change<=result.ranks()[0];
+                    ++to_change)
+                {
+                    auto changed_row = result.element(to_change);
+                    auto& changed_element = changed_row.element(cur);
+                    if(std::abs(changed_element)<std::numeric_limits<VALUE_T>::epsilon())
+                        continue;
+                    else{
+                        if(std::abs(current_element)<std::numeric_limits<VALUE_T>::epsilon())
+                            current_row.assign_values(Sub()(current_row,changed_row));
+                        changed_row.assign_values(Sub()(changed_row,ScalarProduct()(current_row,changed_element/current_element)));
+                    }
+                }
+            }
+            return result;
+        }
+    };
+
     struct Determinant:Strategy{
         template<typename OBJECT>
         constexpr long double operator()(const OBJECT& lo) const
@@ -227,6 +268,13 @@ namespace linalgebra{
             }
         }
     };
+
+    // struct Kernel:Strategy{
+    //     template<typename OBJECT>
+    //     constexpr long double operator()(const OBJECT& lo) const{
+            
+    //     }
+    // };
 
     // struct AlgebraicComplement:Strategy{
     //     template<bool VIEW,typename VALUE_T,bool CONST,std::size_t... RANKS>

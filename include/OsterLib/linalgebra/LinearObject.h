@@ -5,6 +5,8 @@
 #include <iostream>
 #include "OsterLib/linalgebra/output.h"
 #include "OsterLib/linalgebra/LinearSubObject.h"
+#include "OsterLib/contexted_error.h"
+#include "OsterLib/linalgebra/error.h"
 
 namespace linalgebra{
     template<bool VIEW,typename VALUE_T,std::size_t... RANKS>
@@ -33,7 +35,10 @@ namespace linalgebra{
             return idx;
         }
         static std::size_t dynamic_compute_offset(std::size_t id) noexcept {
-            return base::ranks_[0] * id;
+            std::size_t stride = 1;
+            for(std::size_t k = 1; k < base::order_; ++k)
+                stride *= base::ranks_[k];
+            return stride * id;
         }
         //for tests
         public:
@@ -115,6 +120,7 @@ namespace linalgebra{
         LinearObject<true,const VALUE_T,RANKS...> take_view() const noexcept{
             return LinearObject<true,const VALUE_T,RANKS...>(*this);
         }
+        template<std::size_t ORDER = base::order_,std::enable_if_t<ORDER==0,int> = 0>
         constexpr LinearObject<false,VALUE_T>& operator=(VALUE_T val){
             data_[0] = val;
             return *this;
@@ -163,30 +169,90 @@ namespace linalgebra{
             }
             return *this;
         }
-        template<bool OTHER_VIEW>
-        constexpr bool operator==(const LinearObject<OTHER_VIEW,VALUE_T,RANKS...>& other) const noexcept{
-            if constexpr (VIEW){
+        template<typename OBJECT,std::enable_if_t<
+            isLinearObject<OBJECT>::value || 
+            isLinearSubObject<OBJECT>::value,int> = 0>
+        constexpr bool operator==(const OBJECT& object) const noexcept{
+            using other_t = std::decay_t<decltype(object)>;
+            if(object.total()!=total())
+                return false;
+            if((void*)data()!=(void*)object.data()){
+                for(std::size_t i = 1;i<=base::ranks_[0];++i){
+                    if(element(i)!=object[i])
+                        return false;
+                }
+            }
+            return true;
+        }
+        template<typename OBJECT,std::enable_if_t<
+            isDynamicLinearObject<OBJECT>::value,int> = 0>
+        bool operator==(const OBJECT& object) const{
+            using namespace osterlib::linalgebra;
+            using namespace std::string_literals;
+            if(order()!=object.order())
+                throw osterlib::ContextedError(errc::incompatible_linear_object_orders,
+                    std::to_string(order())+"!="+std::to_string(object.order()));
+            for(std::size_t r = 0;r<order();++r)
+                if(ranks()[r]!=object.ranks()[r])
+                    throw osterlib::ContextedError(errc::incompatible_linear_object_orders,
+                    "["s+[](){
+                        bool first = true;
+                        std::string result;
+                        for(std::size_t rank:LinearObject::ranks()){
+                            if(first){
+                                result+=std::to_string(rank);
+                                first = false;
+                            }
+                            else result+="X"+std::to_string(rank);
+                        }
+                        return result;
+                        }()+"]!=["+[&object](){
+                        bool first = true;
+                        std::string result;
+                        for(std::size_t rank:object.ranks()){
+                            if(first){
+                                result+=std::to_string(rank);
+                                first = false;
+                            }
+                            else result+="X"+std::to_string(rank);
+                        }
+                        return result;
+                        }());
+            if((void*)data()!=(void*)object.data()){
                 for(std::size_t i = 0;i<base::total_;++i){
-                    if constexpr(OTHER_VIEW){
-                        if(*(data_+i)!=*(other.data_+i))
-                            return false;
-                    }
-                    else{
-                        if(*(data_+i)!=other.data_[i])
-                            return false;
-                    }
+                    if(element(i)!=object[i])
+                        return false;
                 }
-                return true;
             }
-            else{
+            return true;
+        }
+        template<typename OBJECT,std::enable_if_t<
+            isLinearObject<OBJECT>::value || 
+            isLinearSubObject<OBJECT>::value,int> = 0>
+        constexpr bool operator!=(const OBJECT& object) const noexcept{
+            return !((*this)==object);
+        }
+        template<typename OBJECT,std::enable_if_t<
+            isDynamicLinearObject<OBJECT>::value,int> = 0>
+        bool operator!=(const OBJECT& object) const{
+            return !((*this)==object);
+        }
+        template<bool OTHER_VIEW,typename OTHER_VALUE_T>
+        LinearObject& assign_values(const LinearObject<OTHER_VIEW,OTHER_VALUE_T,RANKS...>& other)
+        {
+            if((void*)&other!=(void*)this){
+                using val_t = typename base::value_t;
+                val_t* d_beg = nullptr;
+                if constexpr(VIEW)
+                    d_beg = data_;
+                else d_beg = data_.data();
                 if constexpr(OTHER_VIEW){
-                    for(std::size_t i = 0;i<base::total_;++i)
-                        if(data_[i]!=*(other.data_+i))
-                            return false;
-                    return true;
+                    if(other.data_!=d_beg)
+                        std::copy_n(other.data_,base::total_,d_beg);
                 }
-                else return data_ == other.data_;
+                else std::copy_n(other.data_.begin(),base::total_,d_beg);
             }
+            return *this;
         }
         static constexpr std::size_t order() noexcept{
             return base::order_;
@@ -198,9 +264,9 @@ namespace linalgebra{
                 EXCLUDE...>(take_view());
         }
         template<std::size_t... EXCLUDE>
-        constexpr LinearSubObject<LinearObject<true, const VALUE_T, RANKS...>,
+        constexpr LinearSubObject<LinearObject<true, VALUE_T, RANKS...>,
             EXCLUDE...> subobject(){
-            return LinearSubObject<LinearObject<true, const VALUE_T, RANKS...>,
+            return LinearSubObject<LinearObject<true, VALUE_T, RANKS...>,
                 EXCLUDE...>(take_view());
         }
         template<std::size_t... IDS>
@@ -230,47 +296,80 @@ namespace linalgebra{
         }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() noexcept{
-           static_assert(sizeof...(IDS)<=base::order_,
-                "too many indices");
-            static_assert(bounds_ok<IDS...>(),
-                "index out of bounds");
-            if constexpr(sizeof...(IDS)==base::order_){
-                if constexpr (!VIEW)
-                    return data_[compute_offset(std::integer_sequence<std::size_t,IDS...>())];
-                else return *(data_+compute_offset(std::integer_sequence<std::size_t,IDS...>()));
-            }
-            else{
+            using const_result_t = decltype(std::declval<const LinearObject>().template element<IDS...>());
+            if constexpr(isLinearObject<const_result_t>::value){
                 using Result = typename
                     DropRanks<LinearObject<true,VALUE_T,RANKS...>,sizeof...(IDS)>::type;
                 Result result;
-                if constexpr (VIEW){
-                    result.data_ = data_+compute_offset(std::integer_sequence<std::size_t,IDS...>());
-                    return result;
+                result.data_ = const_cast<VALUE_T*>(
+                    static_cast<const LinearObject&>(*this).template element<IDS...>().data());
+                return result;
+            }
+            else return const_cast<VALUE_T&>(static_cast<const LinearObject&>(*this).template element<IDS...>());
+        }
+
+        decltype(auto) operator[](std::size_t id) const{
+            static_assert(base::order_>0);
+            if(id>ranks()[0]){
+                using namespace osterlib::linalgebra;
+                using namespace std::string_literals;
+                throw osterlib::ContextedError(errc::index_out_of_rank,
+                    "passed index: "s+std::to_string(id));
+            }
+            if(id==0){
+                using namespace osterlib::linalgebra;
+                using namespace std::string_literals;
+                throw osterlib::ContextedError(errc::invalid_element_indexes,
+                    "passed index: "s+std::to_string(id)+"Could't be 0.");
+            }
+            id-=1;
+            if constexpr(base::order_>1){
+                typename DropRanks<LinearObject<true,const VALUE_T, RANKS...>,1>::type result;
+                if constexpr (VIEW)
+                    result.data_ = data_ + dynamic_compute_offset(id);
+                else
+                    result.data_ = data_.data() + dynamic_compute_offset(id);
+                return result;
+            }
+            else {
+                if constexpr (VIEW)
+                    return *(data_ + id);
+                else return *(data_.data() + id);
+            }
+        }
+
+        decltype(auto) operator[](std::size_t id){
+            using const_result_t = decltype(std::declval<const LinearObject>().operator[](id));
+            if constexpr(isLinearObject<const_result_t>::value){
+                typename DropRanks<LinearObject<true,VALUE_T, RANKS...>,1>::type result;
+                result.data_ = const_cast<VALUE_T*>(static_cast<const LinearObject&>(*this)[id].data());
+                return result;
+            }
+            else return const_cast<VALUE_T&>(static_cast<const LinearObject&>(*this)[id]);
+        }
+
+        void swap(LinearObject& other) noexcept{
+            static_assert(base::order_>0, "swap is not defined for scalars");
+            if(this!=&other){
+                if constexpr(order()>1)
+                    for(std::size_t i=1;i<=ranks()[0];++i)
+                        (*this)[i].swap(other[i]);
+                else if constexpr(VIEW){
+                    for(std::size_t i=1;i<=total();++i)
+                        std::swap((*this)[i], other[i]);
                 }
-                else {
-                    result.data_ = data_.data()+compute_offset(std::integer_sequence<std::size_t,IDS...>());
-                    return result;
+                else{
+                    std::swap(data_, other.data_);
                 }
             }
         }
-        auto element(std::size_t id) const{
-            static_assert(base::order_>0);
-            typename DropRanks<LinearObject<true,const VALUE_T,RANKS...>,1>::type result;
-            result.data_ = data_+dynamic_compute_offset(id);
-            if constexpr (VIEW)
-                result.data_ = data_ + dynamic_compute_offset(id);
-            else
-                result.data_ = data_.data() + dynamic_compute_offset(id);
-            return result;
+
+        decltype(auto) element(std::size_t id){
+            return (*this)[id];
         }
-        auto element(std::size_t id){
-            static_assert(base::order_>0);
-            typename DropRanks<LinearObject<true,VALUE_T, RANKS...>,1>::type result;
-            if constexpr (VIEW)
-                result.data_ = data_ + dynamic_compute_offset(id);
-            else
-                result.data_ = data_.data() + dynamic_compute_offset(id);
-            return result;
+
+        decltype(auto) element(std::size_t id) const{
+            return (*this)[id];
         }
     };
 
@@ -282,5 +381,131 @@ namespace linalgebra{
     template<std::size_t DIM,typename VALUE_T>
     Vector<DIM,true,VALUE_T> as_vector(VALUE_T* data){
         return Vector<DIM,true,VALUE_T>().data_ = data;
+    }
+}
+
+#include <vector>
+#include <limits>
+#include <string>
+#include <initializer_list>
+#include <OsterLib/linalgebra/error.h>
+
+namespace linalgebra{
+    namespace dynamic{
+        template<typename VALUE_T>
+        class LinearObject{
+            std::vector<VALUE_T> data_;
+            std::vector<std::size_t> ranks_;
+
+            public:
+            LinearObject() = default;
+            LinearObject(osterlib::ContextedError& err,
+                std::initializer_list<std::size_t> ranks)
+            {
+                resize(err,ranks);
+            }
+
+            std::size_t total() const noexcept{
+                return data_.size();
+            }
+
+            const std::vector<std::size_t>& ranks() const noexcept{
+                return ranks_;
+            }
+            std::size_t order() const noexcept{
+                return ranks_.size();
+            }
+            const VALUE_T* data() const noexcept{
+                return data_.data();
+            }
+            VALUE_T* data() noexcept{
+                return data_.data();
+            }
+
+            const VALUE_T& element(std::initializer_list<std::size_t> ids) const{
+                using namespace osterlib::linalgebra;
+                using namespace std::string_literals;
+                if(ids.size()!=ranks_.size()){
+                    osterlib::ContextedError err(
+                        errc::invalid_element_indexes,
+                        "passed: ["s+[&ids](){
+                        bool first = true;
+                        std::string result;
+                        for(std::size_t id:ids){
+                            if(first){
+                                result+=std::to_string(id);
+                                first = false;
+                            }
+                            else result+=", "+std::to_string(id);
+                        }
+                        return result;
+                        }()+"]");
+                    throw err;
+                }
+                std::size_t offset = 0;
+                for (std::size_t k = 0; k < ranks_.size(); ++k) {
+                    const std::size_t v = *(ids.begin()+k);
+                    if(v == 0 || v > ranks_[k]){
+                        osterlib::ContextedError err(
+                        errc::invalid_element_indexes,
+                        "index "s + std::to_string(k) + " = "s + std::to_string(v) +
+                        " out of range 1.."s + std::to_string(ranks_[k]));
+                        throw err;
+                    }
+                    offset = offset * ranks_[k] + (v-1);
+                }
+                return data_[offset];
+            }
+            VALUE_T& element(std::initializer_list<std::size_t> ids){
+                return const_cast<VALUE_T &>(static_cast<const LinearObject &>(*this).element(ids));
+            }
+            
+            void resize(osterlib::ContextedError& err,std::initializer_list<std::size_t> ranks){
+                using namespace std::string_literals;
+                if(ranks.size()==0){
+                    try{
+                        data_.resize(1);
+                    }
+                    catch(const std::exception& data_alloc_err){
+                        err.error(osterlib::linalgebra::errc::allocation_failed,
+                        data_alloc_err.what());
+                        return;
+                    }
+                    data_[0]={};//scalar
+                    ranks_.clear();
+                    err.clear();
+                    return;
+                }
+                std::size_t prod = 1;
+                for(std::size_t rank:ranks){
+                    if(rank==0){
+                        err.error(osterlib::linalgebra::errc::invalid_rank,"passed "s+std::to_string(rank));
+                        return;
+                    }
+                    else {
+                        if((std::numeric_limits<std::size_t>::max()/rank)<prod){
+                            err.error(osterlib::linalgebra::errc::numeric_limit_overflow,
+                                "current elements number: "s+std::to_string(prod)+
+                                ". Passed "s+std::to_string(rank));
+                            return;
+                        }
+                        else prod*=rank;
+                    }
+                }
+                try{
+                    std::vector<VALUE_T> new_data(prod);
+                    data_.swap(new_data);
+                    std::vector<std::size_t> new_ranks(ranks.begin(),ranks.end());
+                    ranks_.swap(new_ranks);
+                    err.clear();
+                    return;
+                }
+                catch(const std::exception& data_alloc_err){
+                    err.error(osterlib::linalgebra::errc::allocation_failed,
+                        data_alloc_err.what());
+                    return;
+                }
+            }
+        };
     }
 }
