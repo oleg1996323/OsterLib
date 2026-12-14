@@ -216,9 +216,17 @@ namespace linalgebra{
     };
 
     struct GaussUpperTriangle:Strategy{
-        template<bool VIEW,typename VALUE_T,std::size_t... RANKS>
-        LinearObject<false,VALUE_T,RANKS...> operator()(const LinearObject<VIEW,VALUE_T,RANKS...>& lo) const{
-            LinearObject<false,VALUE_T,RANKS...> result(lo);
+        template<typename OBJECT>
+        FromIntegerSequence::LinearObject<false,std::remove_const_t<typename OBJECT::value_t>,
+            typename OBJECT::isequence_ranks> operator()(const OBJECT& lo) const{
+            static_assert(isLinearObject<OBJECT>::value || isLinearSubObject<OBJECT>::value,
+                "Must be LinearObject or LinearSubObject");
+            static_assert(OBJECT::order()==2,"Only matrix supported");
+            using value_t = typename OBJECT::value_t;
+            static_assert(std::is_scalar_v<value_t>?std::is_signed_v<value_t>:true,
+                "Scalar types must be signed");
+            FromIntegerSequence::LinearObject<false,std::remove_const_t<typename OBJECT::value_t>,
+            typename OBJECT::isequence_ranks> result(lo.to_object());
             constexpr std::size_t last = result.ranks()[0];
             for(std::size_t cur=1;cur<last;++cur){
                 auto current_row = result.element(cur);
@@ -229,10 +237,10 @@ namespace linalgebra{
                 {
                     auto changed_row = result.element(to_change);
                     auto& changed_element = changed_row.element(cur);
-                    if(std::abs(changed_element)<std::numeric_limits<VALUE_T>::epsilon())
+                    if(std::abs(changed_element)<std::numeric_limits<value_t>::epsilon())
                         continue;
                     else{
-                        if(std::abs(current_element)<std::numeric_limits<VALUE_T>::epsilon())
+                        if(std::abs(current_element)<std::numeric_limits<value_t>::epsilon())
                             current_row.assign_values(Sub()(current_row,changed_row));
                         changed_row.assign_values(Sub()(changed_row,ScalarProduct()(current_row,changed_element/current_element)));
                     }
@@ -243,7 +251,12 @@ namespace linalgebra{
     };
 
     struct Determinant:Strategy{
-        template<typename OBJECT>
+        enum Method{
+            GAUSS,  //faster method O(n^3)
+            MINOR   //slower method O(n!)
+        };
+
+        template<typename OBJECT,Method M = Method::GAUSS>
         constexpr long double operator()(const OBJECT& lo) const
         {   
             static_assert(isLinearObject<OBJECT>::value || isLinearSubObject<OBJECT>::value,
@@ -257,14 +270,30 @@ namespace linalgebra{
                 return lo.template element<1,1>()*lo.template element<2,2>()-
                     lo.template element<1,2>()*lo.template element<2,1>();
             else {
-                return [&]<std::size_t... IDS1>(std::index_sequence<IDS1...>){
-                    auto calc = [&]<std::size_t ID>(){
-                        std::cout<<"multiply of: "<<lo.template element<1,ID>()<<" and determinant \n";
-                        print(lo.template subobject<1,ID>()),std::cout<<std::endl;
-                        return lo.template element<1,ID>()*Determinant{}(lo.template subobject<1,ID>());
-                    };
-                    return (((IDS1 % 2 ? -1.0L : 1.0L)*calc.template operator()<IDS1+1>())+...+0);
-                }(std::make_index_sequence<OBJECT::ranks()[0]>());
+                if constexpr (M==Method::MINOR){
+                    return [&]<std::size_t... IDS1>(std::index_sequence<IDS1...>){
+                        auto calc = [&]<std::size_t ID>(){
+                            std::cout<<"multiply of: "<<lo.template element<1,ID>()<<" and determinant \n";
+                            print(lo.template subobject<1,ID>()),std::cout<<std::endl;
+                            return lo.template element<1,ID>()*Determinant{}(lo.template subobject<1,ID>());
+                        };
+                        return (((IDS1 % 2 ? -1.0L : 1.0L)*calc.template operator()<IDS1+1>())+...+0);
+                    }(std::make_index_sequence<OBJECT::ranks()[0]>());
+                }
+                else if constexpr (M==Method::GAUSS){
+                    auto triangular_matrix = GaussUpperTriangle()(lo);
+                    value_t determinant = 1;
+                    for(std::size_t i =1;i<=triangular_matrix.ranks()[0];++i){
+                        value_t diag_value = triangular_matrix[i][i];
+                        if(diag_value==0)
+                            return 0;
+                        else determinant*=diag_value;
+                    }
+                    return determinant;
+                }
+                else{
+                    static_assert(false,"undefined method");
+                }
             }
         }
     };

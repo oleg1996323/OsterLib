@@ -108,6 +108,19 @@ namespace linalgebra{
             return LinearSubObject<LinearSubObject,
                 EXCLUDE...>(*this);
         }
+
+        constexpr
+        FromIntegerSequence::LinearObject<false,
+            std::remove_const_t<typename base::value_t>,
+            typename base::isequence_ranks>
+        to_object() const noexcept{
+            using result_t = FromIntegerSequence::LinearObject<false,
+            std::remove_const_t<typename base::value_t>,
+            typename base::isequence_ranks>;
+            result_t result;
+            __detail__::deep_copy(result, *this);
+            return result;
+        }
         template<std::size_t... IDS>
         constexpr decltype(auto) element() const noexcept{
             static_assert(sizeof...(IDS) <= base::order_, "too many indices");
@@ -146,12 +159,13 @@ namespace linalgebra{
                 return Result(arg);
             }
         }
-        auto element(std::size_t id) const{
-            typename DropRanks<LinearSubObject,1>::type result;
-            result.data_ = data()+dynamic_compute_offset(id);
-            return result;
+        decltype(auto) element(std::size_t id) const{
+            return (*this)[id];
         }
-        auto operator[](std::size_t id) const{
+        decltype(auto) element(std::size_t id){
+            return (*this)[id];
+        }
+        decltype(auto) operator[](std::size_t id) const{
             static_assert(base::order_>0);
             if(id>ranks()[0]){
                 using namespace osterlib::linalgebra;
@@ -166,7 +180,7 @@ namespace linalgebra{
                     "passed index: "s+std::to_string(id)+"Could't be 0.");
             }
             id-=1;
-            if constexpr(base::order_>1){
+            if constexpr(order()>1){
                 using View_t = FromIntegerSequence::LinearObject<true,
                     std::add_const_t<typename SOURCE_TYPE::value_t>,
                     typename __detail__::FromIntegerSequence::DropFirst<
@@ -174,23 +188,33 @@ namespace linalgebra{
                 using NewExcl = typename __detail__::FromIntegerSequence::DropFirst<
                     1, isequence_excluded_idx>::sequence;
                 using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
-                View_t result;
-                result.data_ = data() + dynamic_compute_offset(id);
-                return result;
+                View_t arg;
+                arg.data_ = data() + dynamic_compute_offset(id);
+                return Result(arg);
             }
             else {
-                return *(data_.data() + dynamic_compute_offset(id));
+                return *(data() + dynamic_compute_offset(id));
             }
         }
 
-        auto operator[](std::size_t id){
-            using const_result_t = decltype(std::declval<const LinearSubObject>().operator[](id));
+        decltype(auto) operator[](std::size_t id){
+            using const_result_t = decltype(std::declval<const LinearSubObject>()[id]);
             if constexpr(isLinearSubObject<const_result_t>::value){
-                typename DropRanks<LinearSubObject,1>::type result;
-                result.data_ = const_cast<typename base::value_t*>(static_cast<const LinearSubObject&>(*this)[id].data());
-                return result;
+                using View_t = FromIntegerSequence::LinearObject<true,
+                    typename SOURCE_TYPE::value_t,
+                    typename __detail__::FromIntegerSequence::DropFirst<
+                        1, typename SOURCE_TYPE::isequence_ranks>::sequence>;
+                using NewExcl = typename __detail__::FromIntegerSequence::DropFirst<
+                    1, isequence_excluded_idx>::sequence;
+                using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
+                View_t arg;
+                arg.data_ = data() + dynamic_compute_offset(id);
+                return Result(arg);
             }
-            else return const_cast<typename base::value_t&>(static_cast<const LinearSubObject&>(*this)[id]);
+            else{
+                static_assert(!isLinearSubObject<const_result_t>::value);
+                return const_cast<typename base::value_t&>(static_cast<const LinearSubObject&>(*this)[id]);
+            }
         }
     };
 

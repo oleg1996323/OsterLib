@@ -307,6 +307,7 @@ TEST(LinAlgebra,SubObject_Print){
     other_lo[2][1][2]=21;
     other_lo[2][2][1]=25;
     other_lo[2][2][2]=27;
+    lso[1][1][1];
     EXPECT_EQ(other_lo,lso);
     std::ostringstream os;
     print(lso,os);
