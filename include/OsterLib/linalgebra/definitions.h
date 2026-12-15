@@ -105,19 +105,23 @@ namespace linalgebra{
     using Matrix = LinearObject<VIEW,VALUE_T,H_DIM,V_DIM>;
 
     namespace __detail__{
-    template<typename DEST,typename SOURCE>
-    constexpr void deep_copy(DEST& dst,const SOURCE& src){
-        if constexpr(SOURCE::order()==0){
-            *dst.data() = *src.data();
+        template<typename DEST,typename SOURCE>
+        constexpr void deep_copy(DEST& dst,const SOURCE& src){
+            static_assert(SOURCE::order()==DEST::order(),"Orders must be equal");
+            if constexpr(SOURCE::order()==0){
+                *dst.data() = *src.data();
+            }
+            else if constexpr(SOURCE::order()==1){
+                for(std::size_t i=1;i<=src.ranks()[0];++i)
+                    dst[i] = src[i];
+            }
+            else{
+                for(std::size_t i=1;i<=src.ranks()[0];++i){
+                    auto tmp_view = dst[i];
+                    auto tmp_source = src[i];
+                    deep_copy(tmp_view, tmp_source);
+                }
+            }
         }
-        else if constexpr(SOURCE::order()==1){
-            for(std::size_t i=1;i<=src.ranks()[0];++i)
-                *(dst.data()+i-1) = *(src.element(i).data());
-        }
-        else{
-            for(std::size_t i=1;i<=src.ranks()[0];++i)
-                deep_copy(dst[i], src.element(i));
-        }
-    }
     }
 }

@@ -136,7 +136,7 @@ namespace linalgebra{
         }
         template<bool OTHER_VIEW>
         constexpr LinearObject& operator=(const LinearObject<OTHER_VIEW,VALUE_T,RANKS...>& other){
-            if(this!=&other){
+            if((void*)this!=(void*)&other){
                 if constexpr(VIEW)
                     if constexpr(OTHER_VIEW)
                         data_ = other.data_;
@@ -236,6 +236,18 @@ namespace linalgebra{
             isDynamicLinearObject<OBJECT>::value,int> = 0>
         bool operator!=(const OBJECT& object) const{
             return !((*this)==object);
+        }
+        constexpr
+        LinearObject<false,
+            VALUE_T,
+            RANKS...>
+        to_object() const noexcept{
+            using result_t = LinearObject<false,
+            VALUE_T,
+            RANKS...>;
+            result_t result;
+            __detail__::deep_copy(result, *this);
+            return result;
         }
         template<bool OTHER_VIEW,typename OTHER_VALUE_T>
         LinearObject& assign_values(const LinearObject<OTHER_VIEW,OTHER_VALUE_T,RANKS...>& other)

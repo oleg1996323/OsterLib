@@ -273,9 +273,9 @@ namespace linalgebra{
                 if constexpr (M==Method::MINOR){
                     return [&]<std::size_t... IDS1>(std::index_sequence<IDS1...>){
                         auto calc = [&]<std::size_t ID>(){
-                            std::cout<<"multiply of: "<<lo.template element<1,ID>()<<" and determinant \n";
-                            print(lo.template subobject<1,ID>()),std::cout<<std::endl;
-                            return lo.template element<1,ID>()*Determinant{}(lo.template subobject<1,ID>());
+                            using lso_t = decltype(std::declval<std::decay_t<decltype(lo)>>().template subobject<1,ID>());
+                            return lo.template element<1,ID>()*Determinant{}
+                                .template operator()<lso_t,GAUSS>(lo.template subobject<1,ID>());
                         };
                         return (((IDS1 % 2 ? -1.0L : 1.0L)*calc.template operator()<IDS1+1>())+...+0);
                     }(std::make_index_sequence<OBJECT::ranks()[0]>());

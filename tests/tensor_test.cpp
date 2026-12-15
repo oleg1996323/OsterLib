@@ -267,8 +267,11 @@ TEST(LinAlgebra,GaussTest){
     print(GaussUpperTriangle()(lo));
 }
 
+#include <random>
+
 TEST(LinAlgebra,SubObject_Print){
     using namespace linalgebra;
+    {
     LinearObject<false,long double,3,3,3> lo;
     lo[1][1][1]=1;
     lo[1][1][2]=2;
@@ -307,11 +310,35 @@ TEST(LinAlgebra,SubObject_Print){
     other_lo[2][1][2]=21;
     other_lo[2][2][1]=25;
     other_lo[2][2][2]=27;
-    lso[1][1][1];
+
     EXPECT_EQ(other_lo,lso);
     std::ostringstream os;
     print(lso,os);
     EXPECT_EQ(os.str(),"[[[1, 3],\n [7, 9]],\n [[19, 21],\n [25, 27]]]\n");
+    }
+    {
+        LinearObject<false,long double,10,10> lo;
+        std::mt19937 gen(42);                                 // фиксированный сид
+        std::uniform_int_distribution<long long> dist(-99, 99);
+
+        for(std::size_t i=1;i<=10;++i)
+            for(std::size_t j=1;j<=10;++j)
+                lo[i][j] = dist(gen);
+        auto lso = lo.subobject<2,2>();
+        auto s11 = lso.subobject<1,1>();
+        for(std::size_t i=1;i<=8;++i)
+            for(std::size_t j=1;j<=8;++j)
+                EXPECT_EQ(s11[i][j], lo[2+i][2+j]);   // s11[1][1] = lo[3][3], а не lo[3][2]
+        LinearObject<false,long double,9,9> other_lo;
+        for(std::size_t i=1;i<=9;++i)
+            for(std::size_t j=1;j<=9;++j)
+                other_lo[i][j] = lo[i>=2?i+1:i][j>=2?j+1:j];
+        using other_lo_t = decltype(other_lo);
+        using lso_t = decltype(lso);
+        EXPECT_EQ((Determinant().template operator()<decltype(other_lo),Determinant::GAUSS>(other_lo)),
+            (Determinant().template operator()<decltype(lso),Determinant::MINOR>(lso)));
+        
+    }
 }
 
 namespace linalgebra{

@@ -208,6 +208,7 @@ namespace linalgebra{
                     1, isequence_excluded_idx>::sequence;
                 using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
                 View_t arg;
+                id-=1;
                 arg.data_ = data() + dynamic_compute_offset(id);
                 return Result(arg);
             }
