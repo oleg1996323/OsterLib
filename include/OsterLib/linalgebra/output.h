@@ -2,32 +2,35 @@
 #include "OsterLib/linalgebra/definitions.h"
 #include "OsterLib/linalgebra/LinearSubObject.h"
 #include "OsterLib/linalgebra/LinearObject.h"
+#include <iomanip>
 
 namespace linalgebra{
     namespace detail {
         template<typename T>
         void print_raw(const T& value, std::ostream& os){
-            os << value;
+            os << std::setw(4)<<value;
         }
 
         template<typename T>
-        void print_rec(std::ostream& os, const T* data, const std::size_t* ranks,
-                    std::size_t depth, std::size_t total_dims)
+        void print_rec(std::ostream& os, const T& lo)
         {
-            if (depth == total_dims) {
-                os << *data;
-                return;
-            }
-            std::size_t stride = 1;
-            for (std::size_t k = depth + 1; k < total_dims; ++k)
-                stride *= ranks[k];
-
             os << '[';
-            for (std::size_t i = 0; i < ranks[depth]; ++i) {
-                if (i > 0) os << ", ";
-                print_rec(os, data + i * stride, ranks, depth + 1, total_dims);
+            if constexpr(T::order()==1){
+                for(std::size_t i = 1;i<=T::ranks()[0];++i){
+                    if (i>1) os << ", ";
+                    os<<std::setw(4)<<lo[i];
+                }
             }
-            os << ']';
+            else if constexpr(T::order()==0){
+                os<<*lo.data();
+            }
+            else{
+                for(std::size_t i = 1;i<=T::ranks()[0];++i){
+                    if (i>1) os << ",\n ";
+                    print_rec(os,lo[i]);
+                }
+            }
+            os << "]";
         }
     }
 
@@ -35,9 +38,7 @@ namespace linalgebra{
     void detail::print_raw(const LinearObject<VIEW, VALUE_T, RANKS...>& lo,
                            std::ostream& os)
     {
-        constexpr std::size_t dims = sizeof...(RANKS);
-        constexpr std::array<std::size_t, dims> ranks{RANKS...};
-        detail::print_rec(os, lo.data(), ranks.data(), 0, dims);
+        detail::print_rec(os, lo);
     }
 
     template<typename SOURCE, std::size_t... EXCLUDED_IDS>

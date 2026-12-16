@@ -325,7 +325,10 @@ TEST(LinAlgebra,SubObject_Print){
             for(std::size_t j=1;j<=10;++j)
                 lo[i][j] = dist(gen);
         auto lso = lo.subobject<2,2>();
+        print(lso);
         auto s11 = lso.subobject<1,1>();
+        print(s11);
+        print(lo);
         for(std::size_t i=1;i<=8;++i)
             for(std::size_t j=1;j<=8;++j)
                 EXPECT_EQ(s11[i][j], lo[2+i][2+j]);   // s11[1][1] = lo[3][3], а не lo[3][2]

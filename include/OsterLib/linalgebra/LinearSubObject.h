@@ -42,6 +42,8 @@ namespace linalgebra{
         template<std::size_t... IDS>
         //@todo return consteval
         static std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
+            static_assert(((IDS>=1) && ...));
+            static_assert(bounds_ok<IDS...>());
             constexpr std::array<std::size_t, sizeof...(IDS)> ids{(IDS - 1)...};
             constexpr std::array<std::size_t, isequence_excluded_idx::size()> excl{EXCLUDE_SOURCE_IDS...};
             constexpr auto parent_ids = [&]<std::size_t... Idx>(std::index_sequence<Idx...>) {
@@ -147,16 +149,15 @@ namespace linalgebra{
             if constexpr (sizeof...(IDS) == base::order_){
                 return *(data() + compute_offset(std::integer_sequence<std::size_t, IDS...>()));
             } else {
-                using View_t = FromIntegerSequence::LinearObject<true,
-                    std::add_const_t<typename SOURCE_TYPE::value_t>,
-                    typename __detail__::FromIntegerSequence::DropFirst<
-                        sizeof...(IDS), typename SOURCE_TYPE::isequence_ranks>::sequence>;
-                using NewExcl = typename __detail__::FromIntegerSequence::DropFirst<
-                    sizeof...(IDS), isequence_excluded_idx>::sequence;
-                using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
-                View_t arg;
-                arg.data_ = data() + compute_offset(std::integer_sequence<std::size_t, IDS...>());
-                return Result(arg);
+                using NewSource = typename __detail__::SubObjectConst<
+                    LinearSubObject,true,true,sizeof...(IDS)>::type;
+                using Result = LinearSubObject<NewSource>;
+                if constexpr(isLinearObject<NewSource>::value){
+                    NewSource arg;
+                    arg.data_ = data() + compute_offset(std::integer_sequence<std::size_t, IDS...>());
+                    return Result(arg);
+                }
+                else return Result(*this);
             }
         }
         decltype(auto) element(std::size_t id) const{

@@ -103,6 +103,32 @@ namespace linalgebra{
                 }(std::make_index_sequence<SOURCE::order()>());
             }());
     };
+
+    namespace __detail__ {
+        template<typename SUBOBJECT, bool CONST, bool VIEW, std::size_t SKIP,
+             bool IsSub = ::linalgebra::isLinearSubObject<SUBOBJECT>::value>
+        struct SubObjectConst;
+
+        template<typename SUBOBJECT, bool CONST, bool VIEW, std::size_t SKIP>
+        struct SubObjectConst<SUBOBJECT, CONST, VIEW, SKIP, false> {
+            using value_t = std::conditional_t<CONST,
+                std::add_const_t<typename SUBOBJECT::value_t>,
+                typename SUBOBJECT::value_t>;
+            using type = ::linalgebra::FromIntegerSequence::LinearObject<VIEW, value_t,
+                typename ::linalgebra::__detail__::FromIntegerSequence::DropFirst<
+                    SKIP, typename SUBOBJECT::isequence_ranks>::sequence>;
+        };
+
+        template<typename SUBOBJECT, bool CONST, bool VIEW, std::size_t SKIP>
+        struct SubObjectConst<SUBOBJECT, CONST, VIEW, SKIP, true> {
+            using source_view_t = typename SubObjectConst<
+                typename SUBOBJECT::source_type, CONST, VIEW, SKIP>::type;
+            using type = ::linalgebra::FromIntegerSequence::LinearSubObject<
+                source_view_t,
+                typename ::linalgebra::__detail__::FromIntegerSequence::DropFirst<
+                    SKIP, typename SUBOBJECT::isequence_excluded_idx>::sequence>;
+        };
+    }
 }
 
 static_assert(linalgebra::__detail__::FromIntegerSequence::DropFirst<1,
