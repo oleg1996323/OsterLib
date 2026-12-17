@@ -17,30 +17,45 @@ namespace linalgebra{
         static constexpr std::size_t value = First;
     };
 
+    namespace __detail__{
+        template<typename LSO,bool IsSub = isLinearSubObject<LSO>::value>
+        struct RootSourceRecursiveAccess;
+
+        template<typename LSO>
+        struct RootSourceRecursiveAccess<LSO,true>{
+            using type = typename RootSourceRecursiveAccess<typename LSO::source_type>::type;
+        };
+
+        template<typename LO>
+        struct RootSourceRecursiveAccess<LO,false>{
+            using type = LO;
+        };
+    }
+
     template<typename SOURCE_TYPE,std::size_t... EXCLUDE_SOURCE_IDS>
     class LinearSubObject:
         public FromIntegerSequence::BaseLinearObject<true,typename SOURCE_TYPE::value_t,
             typename ResolveRanks<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>::ranks>
-        {
+    {
         static_assert(isLinearObject<SOURCE_TYPE>::value || isLinearSubObject<SOURCE_TYPE>::value,
             "Source must be LinearObject or LinearSubObject");
         static_assert(sizeof...(EXCLUDE_SOURCE_IDS)<=SOURCE_TYPE::isequence_ranks::size(),"Cannot exclude more than has ranks");
         //static_assert(osterlib::Product<typename SOURCE_TYPE::isequence_ranks>::value==(RANKS+...+0)+sizeof...(EXCLUDE_SOURCE_IDS));
         public:
         using source_type = SOURCE_TYPE;
+        using root_source_type = typename __detail__::RootSourceRecursiveAccess<source_type>::type;
         using base = FromIntegerSequence::BaseLinearObject<true,typename SOURCE_TYPE::value_t,
             typename ResolveRanks<SOURCE_TYPE,EXCLUDE_SOURCE_IDS...>::ranks>;
         using isequence_excluded_idx = std::integer_sequence<std::size_t,EXCLUDE_SOURCE_IDS...>;
-        using data_t = std::conditional_t<isLinearObject<source_type>::value,
-            FromIntegerSequence::LinearObject<true,typename source_type::value_t,typename source_type::isequence_ranks>,
-            source_type>;
+        using data_t = typename source_type::value_t*;
         protected:
         data_t data_;
         private:
+
+        //@todo return consteval
         template<typename S, std::size_t...> friend class LinearSubObject;
         template<bool, typename, std::size_t...> friend class LinearObject;
         template<std::size_t... IDS>
-        //@todo return consteval
         static std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
             static_assert(((IDS>=1) && ...));
             static_assert(bounds_ok<IDS...>());
@@ -58,7 +73,7 @@ namespace linalgebra{
         }
         static std::size_t dynamic_compute_offset(std::size_t id) noexcept {
             constexpr std::array<std::size_t,sizeof...(EXCLUDE_SOURCE_IDS)> exclude{EXCLUDE_SOURCE_IDS...};
-            if(exclude[0]>0 && id>=exclude[0]-1)
+            if(exclude.size()>0 && exclude[0]>0 && id>=exclude[0]-1)
                 return source_type::dynamic_compute_offset(id+1);
             else return source_type::dynamic_compute_offset(id);
         }
@@ -78,22 +93,32 @@ namespace linalgebra{
         static constexpr std::size_t total() noexcept{
             return base::total_;
         }
-        data_t source() noexcept{
-            return data_;
-        }
-        data_t source() const noexcept{
-            return data_;
-        }
         constexpr typename base::value_t* data() noexcept {
-            return data_.data();
+            return data_;
         }
         constexpr const typename base::value_t* data() const noexcept {
-            return data_.data();
+            return data_;
         }
-        template<std::size_t... EXCLUDED>
-        constexpr LinearSubObject(const SOURCE_TYPE& other):data_(other){}
-        template<std::size_t... EXCLUDED>
-        constexpr LinearSubObject(SOURCE_TYPE& other):data_(other){}
+        constexpr LinearSubObject(const SOURCE_TYPE& other):
+            data_(const_cast<typename base::value_t*>(other.data())){}
+        template<std::enable_if_t<
+            isLinearSubObject<SOURCE_TYPE>::value||
+            isLinearObject<SOURCE_TYPE>::value,int> = 0>
+        constexpr LinearSubObject(SOURCE_TYPE& other):data_(other.data()){}
+
+        template<typename OTHER_TYPE,
+            std::enable_if_t<isLinearObject<OTHER_TYPE>::value &&
+                !std::is_same_v<OTHER_TYPE,source_type> &&
+                std::is_same_v<OTHER_TYPE,root_source_type>,int> = 0>
+        constexpr LinearSubObject(OTHER_TYPE& other):data_(other.data()){}
+        constexpr LinearSubObject& operator=(const SOURCE_TYPE& other){
+            data_ = const_cast<typename base::value_t*>(other.data());
+            return *this;
+        }
+        constexpr LinearSubObject& operator=(SOURCE_TYPE& other){
+            data_ = other.data();
+            return *this;
+        }
                 
         static constexpr std::size_t order() noexcept{
             return base::order_;
@@ -130,16 +155,13 @@ namespace linalgebra{
             if constexpr (sizeof...(IDS) == base::order_){
                 return *(data() + compute_offset(std::integer_sequence<std::size_t, IDS...>()));
             } else {
-                using View_t = FromIntegerSequence::LinearObject<true,
-                    std::add_const_t<typename SOURCE_TYPE::value_t>,
-                    typename __detail__::FromIntegerSequence::DropFirst<
-                        sizeof...(IDS), typename SOURCE_TYPE::isequence_ranks>::sequence>;
-                using NewExcl = typename __detail__::FromIntegerSequence::DropFirst<
-                    sizeof...(IDS), isequence_excluded_idx>::sequence;
-                using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
-                View_t arg;
-                arg.data_ = data() + compute_offset(std::integer_sequence<std::size_t, IDS...>());
-                return Result(arg);
+                using NewSource = typename __detail__::SubObjectConst<
+                    LinearSubObject,true,true,sizeof...(IDS)>::type;
+                using Result = LinearSubObject<NewSource>;
+                using RootSource = typename Result::root_source_type;
+                RootSource root;
+                root.data_ = data() + compute_offset(std::integer_sequence<std::size_t, IDS...>());
+                return Result(root);
             }
         }
         template<std::size_t... IDS>
@@ -150,14 +172,12 @@ namespace linalgebra{
                 return *(data() + compute_offset(std::integer_sequence<std::size_t, IDS...>()));
             } else {
                 using NewSource = typename __detail__::SubObjectConst<
-                    LinearSubObject,true,true,sizeof...(IDS)>::type;
+                    LinearSubObject,false,true,sizeof...(IDS)>::type;
                 using Result = LinearSubObject<NewSource>;
-                if constexpr(isLinearObject<NewSource>::value){
-                    NewSource arg;
-                    arg.data_ = data() + compute_offset(std::integer_sequence<std::size_t, IDS...>());
-                    return Result(arg);
-                }
-                else return Result(*this);
+                using RootSource = typename Result::root_source_type;
+                RootSource root;
+                root.data_ = data() + compute_offset(std::integer_sequence<std::size_t, IDS...>());
+                return Result(root);
             }
         }
         decltype(auto) element(std::size_t id) const{
@@ -182,16 +202,13 @@ namespace linalgebra{
             }
             id-=1;
             if constexpr(order()>1){
-                using View_t = FromIntegerSequence::LinearObject<true,
-                    std::add_const_t<typename SOURCE_TYPE::value_t>,
-                    typename __detail__::FromIntegerSequence::DropFirst<
-                        1, typename SOURCE_TYPE::isequence_ranks>::sequence>;
-                using NewExcl = typename __detail__::FromIntegerSequence::DropFirst<
-                    1, isequence_excluded_idx>::sequence;
-                using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
-                View_t arg;
-                arg.data_ = data() + dynamic_compute_offset(id);
-                return Result(arg);
+                using NewSource = typename __detail__::SubObjectConst<
+                    LinearSubObject,true,true,1>::type;
+                using Result = LinearSubObject<NewSource>;
+                using RootSource = typename Result::root_source_type;
+                RootSource root;
+                root.data_ = data() + dynamic_compute_offset(id);
+                return Result(root);
             }
             else {
                 return *(data() + dynamic_compute_offset(id));
@@ -201,17 +218,27 @@ namespace linalgebra{
         decltype(auto) operator[](std::size_t id){
             using const_result_t = decltype(std::declval<const LinearSubObject>()[id]);
             if constexpr(isLinearSubObject<const_result_t>::value){
-                using View_t = FromIntegerSequence::LinearObject<true,
-                    typename SOURCE_TYPE::value_t,
-                    typename __detail__::FromIntegerSequence::DropFirst<
-                        1, typename SOURCE_TYPE::isequence_ranks>::sequence>;
-                using NewExcl = typename __detail__::FromIntegerSequence::DropFirst<
-                    1, isequence_excluded_idx>::sequence;
-                using Result = FromIntegerSequence::LinearSubObject<View_t, NewExcl>;
-                View_t arg;
+                static_assert(base::order_>0);
+                if(id>ranks()[0]){
+                    using namespace osterlib::linalgebra;
+                    using namespace std::string_literals;
+                    throw osterlib::ContextedError(errc::index_out_of_rank,
+                        "passed index: "s+std::to_string(id));
+                }
+                if(id==0){
+                    using namespace osterlib::linalgebra;
+                    using namespace std::string_literals;
+                    throw osterlib::ContextedError(errc::invalid_element_indexes,
+                        "passed index: "s+std::to_string(id)+"Could't be 0.");
+                }
+                using NewSource = typename __detail__::SubObjectConst<
+                    LinearSubObject,false,true,1>::type;
+                using Result = LinearSubObject<NewSource>;
+                using RootSource = typename Result::root_source_type;
+                RootSource root;
                 id-=1;
-                arg.data_ = data() + dynamic_compute_offset(id);
-                return Result(arg);
+                root.data_ = data() + dynamic_compute_offset(id);
+                return Result(root);
             }
             else{
                 static_assert(!isLinearSubObject<const_result_t>::value);
