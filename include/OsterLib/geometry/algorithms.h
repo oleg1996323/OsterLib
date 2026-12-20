@@ -1,6 +1,8 @@
 #pragma once
 #include "OsterLib/geometry/BasicGeometry.h"
 #include "OsterLib/geometry/Point.h"
+#include "OsterLib/geometry/Straight.h"
+#include "OsterLib/linalgebra/Strategy.h"
 
 namespace geometry{
     template<uint64_t DIMENSIONS1,typename VALUE1_T,
@@ -92,5 +94,106 @@ namespace geometry{
             const BasicPoint<DIMENSIONS1,VALUE1_T>& first,
             const BasicPoint<DIMENSIONS2,VALUE2_T>& second) noexcept{
         return std::sqrtl(pythagoras2(first,second));
+    }
+
+    template<uint64_t DIM,typename DOMAIN,typename VALUE_T>
+    bool point_zero(const BasicPoint<DIM,DOMAIN,VALUE_T>& point) noexcept{
+        for(uint64_t i=0;i<DIM;++i)
+            if(point.data()[i]>std::numeric_limits<VALUE_T>::epsilon())
+                return false;
+        return true;
+    }
+
+    template<uint64_t DIM1,uint64_t DIM2,
+        typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+    bool point_on_straight(
+            const BasicStraight<DIM1,DOMAIN,VALUE_T1>& line,
+            const BasicPoint<DIM2,DOMAIN,VALUE_T2>& point) noexcept
+    {
+        if(!line.is_valid())
+            return false;
+        auto u = linalgebra::Sub()(linalgebra::as_vector<DIM1,VALUE_T2>(point.data())
+            ,linalgebra::as_vector<DIM1,VALUE_T2>(line.origin()));
+        const auto& v = line.basis();
+        auto w  = linalgebra::ExteriorProduct()(u,v);
+        auto f2 = linalgebra::FrobeniusSquare()(w);
+        if constexpr (std::is_floating_point_v<VALUE_T2>) {
+            auto uu = linalgebra::InnerProduct()(u,u);
+            auto vv = linalgebra::InnerProduct()(v,v);
+            return f2 < 1e-12 * uu * vv;
+        } else {
+            return f2 == 0;
+        }
+    }
+
+    template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
+    BasicPoint<DIMENSIONS,DOMAIN,VALUE_T> from_basis(
+            const linalgebra::Vector<DIMENSIONS,false,VALUE_T>& basis) noexcept
+    {
+        BasicPoint<DIMENSIONS,DOMAIN,VALUE_T> result;
+        result.data() = basis.array();
+        return result;
+    }
+
+    namespace D2{
+        template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+        bool straight_not_above_the_point(
+                const BasicLine<2,DOMAIN,VALUE_T1>& line,
+                const BasicPoint<2,DOMAIN,VALUE_T2>& point) noexcept
+        {
+            long double k = line.k();
+            if(std::isinf(k))
+                return false;
+            long double X0 = line.first().template get<1>()-
+                k*exec<Get,0>(line.first());
+            return exec<Get,1>(point)>k*exec<Get,0>(point)+X0 || 
+                std::abs(exec<Get,1>(point)-
+                k*exec<Get,0>(point)+X0)<
+                    std::numeric_limits<double>::epsilon();
+        }
+        template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+        bool straight_not_under_the_point(
+                const BasicLine<2,DOMAIN,VALUE_T1>& line,
+                const BasicPoint<2,DOMAIN,VALUE_T2>& point) noexcept
+        {
+            long double k = line.k();
+            if(std::isinf(k))
+                return false;
+            long double X0 = line.first().template get<1>() - 
+                k*exec<Get,0>(line.first());
+            return exec<Get,1>(point)<k*exec<Get,0>(point)+X0 || 
+                std::abs(exec<Get,1>(point)-
+                k*exec<Get,0>(point)+X0)<
+                    std::numeric_limits<double>::epsilon();
+        }
+        template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+        double k(
+                const BasicPoint<2,DOMAIN,VALUE_T1>& point1,
+                const BasicPoint<2,DOMAIN,VALUE_T2>& point2) noexcept
+        {
+            long double dX = exec<Get,0>(point2)-exec<Get,0>(point1);
+            if(std::abs(dX)<std::numeric_limits<double>::epsilon()){
+                return std::numeric_limits<double>::infinity();
+            }
+            long double dY = exec<Get,1>(point2)-exec<Get,1>(point1);
+            return dY/dX;
+        }
+        template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+        double angle(
+                const BasicPoint<2,DOMAIN,VALUE_T1>& point1,
+                const BasicPoint<2,DOMAIN,VALUE_T2>& point2) noexcept
+        {
+            return atan2l(exec<Get,1>(point2)-exec<Get,1>(point1),
+                        exec<Get,0>(point2)-exec<Get,0>(point1));
+        }
+        template<typename DOMAIN,typename VALUE_T>
+        bool is_vertical(const BasicStraight<2,DOMAIN,VALUE_T>& straight) noexcept
+        {
+            return s.basis().array()[0] == 0;
+        }
+        template<typename DOMAIN,typename VALUE_T>
+        bool is_horizontal(const BasicStraight<2,DOMAIN,VALUE_T>& straight) noexcept{
+            return s.basis().array()[1] == 0;
+        }
     }
 }

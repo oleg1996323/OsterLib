@@ -1,17 +1,11 @@
 #pragma once
 #include <type_traits>
-#include <utility>
 #include <cstdint>
 #include <cmath>
 #include <format>
 #include "OsterLib/traits.h"
+#include "OsterLib/geometry/definitions.h"
 #include "OsterLib/geometry/Domain.h"
-
-#define MAX_ALLOWABLE_DIMENSIONS 4
-#define STRINGIFY_IMPL(x) #x
-#define STRINGIFY(x) STRINGIFY_IMPL(x)
-#define TAGGED_FUNCTOR(NAME) NAME
-#define MAX_ALLOWABLE_DIMENSIONS_STR(MAX) "Overflow maximum allowed dimensions " STRINGIFY(MAX)
 
 namespace geometry{
 template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>

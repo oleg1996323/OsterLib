@@ -1,5 +1,5 @@
 #pragma once
-
+#include <cstdint>
 
 namespace geometry{
     template<typename G1,typename G2>

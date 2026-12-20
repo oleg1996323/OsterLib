@@ -9,6 +9,8 @@
 #include "OsterLib/geometry/cut.h"
 #include "OsterLib/geometry/intersects.h"
 #include "OsterLib/geometry/clip.h"
+#include "OsterLib/geometry/coplanar.h"
+#include "OsterLib/linalgebra/Strategy.h"
 
 
 namespace geometry{
@@ -42,39 +44,6 @@ namespace geometry{
         Point<DOMAIN,DIMENSIONS,VALUE_T>& second() noexcept{
             return second_;
         }
-        double k() const noexcept{
-            return k(first_.template get<0>(),
-                first_.template get<1>(),
-                second_.template get<0>(),
-                second_.template get<1>());
-        }
-        static double k(
-                long double X1,
-                long double Y1,
-                long double X2,
-                long double Y2) noexcept
-        {
-            long double dX = X2- X1;
-            if(std::abs(dX)<std::numeric_limits<double>::epsilon()){
-                return std::numeric_limits<double>::infinity();
-            }
-            long double dY = Y2 - Y1;
-            return dY/dX;
-        }
-        double angle() const noexcept{
-            return angle(first_.template get<0>(),
-                first_.template get<1>(),
-                second_.template get<0>(),
-                second_.template get<1>());
-        }
-        static double angle(
-                long double X1,
-                long double Y1,
-                long double X2,
-                long double Y2) noexcept
-        {
-            return atan2l(Y2-Y1,X2-X1);
-        }
         bool is_vertical() const noexcept{
             double k_ = k();
             return std::isinf(k_);
@@ -84,6 +53,7 @@ namespace geometry{
                 first_.template get<1>()) < 
                     std::numeric_limits<double>::epsilon();
         }
+
         static bool straight_above_the_point(
                 const BasicLine& line,
                 long double X,
@@ -106,6 +76,7 @@ namespace geometry{
             long double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
             return Y>k*X+X0;
         }
+
         static bool point_on_straight(
                 const BasicLine& line,
                 long double X,
@@ -116,29 +87,7 @@ namespace geometry{
                 return false;
             long double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
             return std::abs(Y-k*X+X0)<std::numeric_limits<double>::epsilon();
-        }
-        static bool straight_not_under_the_point(
-                const BasicLine& line,
-                long double X,
-                long double Y) noexcept
-        {
-            long double k = line.k();
-            if(std::isinf(k))
-                return false;
-            long double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
-            return Y<k*X+X0 || std::abs(Y-k*X+X0)<std::numeric_limits<double>::epsilon();
-        }
-        static bool straight_not_above_the_point(
-                const BasicLine& line,
-                long double X,
-                long double Y) noexcept
-        {
-            long double k = line.k();
-            if(std::isinf(k))
-                return false;
-            long double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
-            return Y>k*X+X0 || std::abs(Y-k*X+X0)<std::numeric_limits<double>::epsilon();
-        }
+        }        
         bool intersects(const BasicLine& other) const noexcept{
             return exec<Intersects,2>(*this,other);
         }
@@ -157,36 +106,44 @@ namespace geometry{
         }
     };
 
-    template<typename VALUE1_T,typename VALUE2_T,typename DOMAIN>
-    bool equivalent(const BasicLine<2,DOMAIN,VALUE1_T>& first,
-                    const BasicLine<2,DOMAIN,VALUE1_T>& second){
+    template<std::size_t DIM1, std::size_t DIM2,typename VALUE1_T,typename VALUE2_T,typename DOMAIN>
+    bool equivalent(const BasicLine<DIM1,DOMAIN,VALUE1_T>& first,
+                    const BasicLine<DIM2,DOMAIN,VALUE2_T>& second){
         using value_result_t = std::common_type_t<VALUE1_T,VALUE2_T>;
         using max_prec_t = std::common_type_t<value_result_t,long double>;
-        if(&first!=&second){
-            return std::abs(static_cast<max_prec_t>(
-                    exec<Get,0>(first.first()))-
-                    exec<Get,0>(second.first()))<
-                    std::numeric_limits<max_prec_t>::epsilon() &&
-            std::abs(static_cast<max_prec_t>(
-                    exec<Get,0>(first.second()))-
-                    exec<Get,0>(second.second()))<
-                    std::numeric_limits<max_prec_t>::epsilon() &&
-            std::abs(static_cast<max_prec_t>(
-                    exec<Get,1>(first.first()))-
-                    exec<Get,1>(second.first()))<
-                    std::numeric_limits<max_prec_t>::epsilon() &&
-            std::abs(static_cast<max_prec_t>(
-                    exec<Get,1>(first.second()))-
-                    exec<Get,1>(second.second()))<
-                    std::numeric_limits<max_prec_t>::epsilon();
+        if constexpr(DIM1!=DIM2){
+            if(!exec<Coplanar>(first,second))
+                return false;
+            else {
+                if constexpr(DIM1<DIM2)
+                    return equivalent(first,BasicLine<DIM1,DOMAIN,VALUE2_T>(second));
+                else return equivalent(BasicLine<DIM2,DOMAIN,VALUE1_T>(first),second);
+            }
         }
-        else return true;
+        else{
+            if(&first!=&second){
+                auto p11 = linalgebra::as_vector(first.first().data());
+                auto p12 = linalgebra::as_vector(first.second().data());
+                auto p21 = linalgebra::as_vector(second.first().data());
+                auto p22 = linalgebra::as_vector(second.second().data());
+                auto sub1 = linalgebra::Sub()(p11,p21);
+                auto sub2 = linalgebra::Sub()(p12,p22);
+                for(uint64_t i = 1; i<=sub1.ranks()[0];++i){
+                    if(sub1[i]>std::numeric_limits<value_result_t>::epsilon() ||
+                        sub2[i]>std::numeric_limits<value_result_t>::epsilon())
+                        return false;
+                }
+                return true;
+            }
+            else return true;
+        }
     }
 
-    template<typename VALUE1_T,typename VALUE2_T,typename DOMAIN>
-    std::vector<Intersection<DOMAIN,2>> intersections(
-        const BasicLine<2,DOMAIN,VALUE1_T>& first,
-        const BasicLine<2,DOMAIN,VALUE2_T>& second) noexcept
+    template<std::size_t DIM1,std::size_t DIM2,
+        typename VALUE1_T,typename VALUE2_T,typename DOMAIN>
+    std::vector<Intersection<DOMAIN,osterlib::Max<DIM1,DIM2>::value>> intersections(
+        const BasicLine<DIM1,DOMAIN,VALUE1_T>& first,
+        const BasicLine<DIM2,DOMAIN,VALUE2_T>& second) noexcept
     {
         if(&first==&second)
             return {};
@@ -263,6 +220,24 @@ namespace geometry{
         if (d3 == 0 && on_segment(l2.first(), l2.second(), l1.first())) return true;
         if (d4 == 0 && on_segment(l2.first(), l2.second(), l1.second())) return true;
         return false;
+    }
+}
+
+#include "OsterLib/linalgebra/Strategy.h"
+namespace geometry{
+    template<std::size_t DIM1,std::size_t DIM2,typename VALUE_T1,typename VALUE_T2,typename DOMAIN>
+    bool coplanar(const BasicLine<DIM1,DOMAIN,VALUE_T1>& line1,const BasicLine<DIM2,DOMAIN,VALUE_T2>& line2){
+        if constexpr(osterlib::Max<DIM1,DIM2>::value<3)
+            return true;
+        else{
+            auto v11 = linalgebra::as_vector<DIM1,VALUE_T1>(line1.first().data());
+            auto v12 = linalgebra::as_vector<DIM1,VALUE_T1>(line1.second().data());
+            auto v21 = linalgebra::as_vector<DIM2,VALUE_T1>(line2.first().data());
+            auto v22 = linalgebra::as_vector<DIM2,VALUE_T1>(line2.second().data());
+            auto p12 = linalgebra::OuterProduct()(linalgebra::Sub()(v12,v11),v21);
+            auto p21 = linalgebra::OuterProduct()(linalgebra::Sub()(v22,v21),v11);
+            return linalgebra::InnerProduct()(p12,p21)==0;
+        }
     }
 
     template<uint64_t D,typename DOMAIN,typename VALUE_T=long double>

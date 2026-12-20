@@ -53,6 +53,7 @@ namespace geometry{
         }
     };
 
+    //todo emplace to output after debugging
     template<uint64_t DIMENSIONS,typename DOMAIN>
     void print(const Intersection<DOMAIN,DIMENSIONS>& is){
         std::cout<<"intersection: point";print(is.point());

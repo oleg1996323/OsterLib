@@ -16,6 +16,8 @@
 #include "OsterLib/geometry/BasicGeometry.h"
 #include "OsterLib/geometry/Point.h"
 #include "OsterLib/geometry/length.h"
+#include "OsterLib/geometry/planar.h"
+#include "OsterLib/geometry/coplanar.h"
 
 namespace geometry{
 
@@ -152,6 +154,9 @@ public:
         Point<DOMAIN,DIMENSIONS> coord = vertices_[erased_id];
         vertices_.erase(vertices_.begin()+erased_id);
         length_defined_ = false;
+    }
+    bool is_planar() const{
+        return exec<Planar,DIMENSIONS>(*this);
     }
     size_t number_vertices() const noexcept{
         return vertices_.size();
@@ -395,38 +400,41 @@ namespace geometry{
 #include "intersects.h"
 
 namespace geometry{
-    template<typename VALUE1_T, typename VALUE2_T,typename DOMAIN>
-    std::vector<Intersection<DOMAIN,2>> intersections(
-        const BasicPolyline<2,DOMAIN,VALUE1_T>& pl,
-        const BasicLine<2,DOMAIN,VALUE2_T>& line)
+    template<std::size_t PL_DIMENSIONS,std::size_t LINE_DIMENSIONS,
+        typename VALUE1_T, typename VALUE2_T,typename DOMAIN>
+    std::vector<Intersection<DOMAIN,
+        osterlib::Max<PL_DIMENSIONS,LINE_DIMENSIONS>::value>> intersections(
+        const BasicPolyline<PL_DIMENSIONS,DOMAIN,VALUE1_T>& pl,
+        const BasicLine<LINE_DIMENSIONS,DOMAIN,VALUE2_T>& line)
     {
         using value_result_t = std::common_type_t<VALUE1_T,VALUE2_T>;
         using max_prec_t = std::common_type_t<value_result_t,long double>;
-        std::vector<Intersection<DOMAIN,2>> result;
+        constexpr std::size_t intersections_dim = 
+            osterlib::Max<PL_DIMENSIONS,LINE_DIMENSIONS>::value;
+        std::vector<Intersection<DOMAIN,intersections_dim>> result;
         if(line.first()==line.second() || pl.number_segments()==0)
             return {};
         for(uint64_t i = 0;i<pl.number_segments();++i){
-            BasicLine<2,DOMAIN,max_prec_t> current_line(
+            BasicLine<intersections_dim,DOMAIN,max_prec_t> current_line(
                 pl.vertices().at(i),
                 pl.vertices().at(i+1));
-            if(exec<Intersects,2>(current_line,line)){
-                if(auto found = exec<Intersections,2>(current_line,line);
-                    !found.empty()){
-                    Point<DOMAIN,2> point({found.front().point().template get<0>(),
-                            found.front().point().template get<1>()});
-                    if(!result.empty()){
-                        if(result.back().point()!=point)
-                            result.push_back(Intersection(point,i,0));
-                        else continue;
-                    }
-                    else result.push_back(Intersection(point,i,0));
+            auto found = exec<Intersections,
+                    intersections_dim>(current_line,line);
+            if(!found.empty()){
+                Point<DOMAIN,intersections_dim> point({found.front().point().template get<0>(),
+                        found.front().point().template get<1>()});
+                if(!result.empty()){
+                    if(result.back().point()!=point)
+                        result.push_back(Intersection(point,i,0));
+                    else continue;
                 }
-                else continue;
+                else result.push_back(Intersection(point,i,0));
             }
             else continue;
         }
         std::sort(result.begin(),result.end(),
-            [](const Intersection<DOMAIN,2>& lhs,const Intersection<DOMAIN,2>& rhs)
+            [](const Intersection<DOMAIN,intersections_dim>& lhs,
+                const Intersection<DOMAIN,intersections_dim>& rhs)
         {
             return lhs.first_elem_id()<rhs.first_elem_id();
         });
@@ -487,5 +495,85 @@ namespace geometry{
             result+=exec<Distance,DIMENSIONS>(
                     pl.vertices().at(i+1),pl.vertices().at(i));
         return result;
+    }
+
+}
+
+
+#include "OsterLib/linalgebra/Strategy.h"
+
+namespace geometry{
+    template<uint64_t DIM,typename DOMAIN,typename VALUE_T>
+    bool planar(const BasicPolyline<DIM,DOMAIN,VALUE_T>& pl){
+        if constexpr(DIM==2)
+            return true;
+        else {
+            if constexpr (std::is_same_v<DOMAIN,Euclid>){
+                if(pl.number_vertices()<4)
+                    return true;
+                //@todo
+                //reinterpret get<1> as linalgebra[1] by view
+                for(uint64_t i=0;pl.number_vertices();++i){
+                        linalgebra::Vector<DIM,true,VALUE_T> v1(
+                            linalgebra::as_vector(pl.vertices()[i].data()));
+                        linalgebra::Vector<DIM,true,VALUE_T> v2(
+                            linalgebra::as_vector(pl.vertices()[(i+1)%pl.number_vertices()].data()));
+                }
+                return false;
+            }
+            else{
+                static_assert(false);
+                return false;
+            }
+        }
+    }
+    
+    template<std::size_t DIM1,std::size_t DIM2,
+        typename VALUE_T1,typename VALUE_T2,typename DOMAIN>
+    bool coplanar(const BasicPolyline<DIM1,VALUE_T1,DOMAIN>& polyline,
+            const Line<DIM2,VALUE_T2,DOMAIN>& line)
+    {
+        if constexpr(osterlib::Max<DIM1,DIM2>::value<3)
+            return true;
+        else{
+            if(polyline.number_segments()<1)
+                return true;
+            else{
+                for(uint64_t i = 0;i<polyline.number_segments();++i)
+                    if(!exec<Coplanar,osterlib::Max<DIM1,DIM2>::value>(
+                            Line<DIM1,DOMAIN,VALUE_T1>(polyline.vertices()[i],polyline.vertices()[i+1])))
+                        return false;
+                return true;
+            }
+        }
+    }
+
+    template<std::size_t DIM1,std::size_t DIM2,
+        typename VALUE_T1,typename VALUE_T2,typename DOMAIN>
+    bool coplanar(const Line<DIM1,VALUE_T1,DOMAIN>& line,
+            const BasicPolyline<DIM2,VALUE_T2,DOMAIN>& polyline)
+    {
+        return coplanar(line,polyline);
+    }
+
+    template<std::size_t DIM1,std::size_t DIM2,
+        typename VALUE_T1,typename VALUE_T2,typename DOMAIN>
+    bool coplanar(const BasicPolyline<DIM1,VALUE_T1,DOMAIN>& pl1,
+            const BasicPolyline<DIM2,VALUE_T2,DOMAIN>& pl2)
+    {
+        if constexpr(osterlib::Max<DIM1,DIM2>::value<3)
+            return true;
+        else{
+            if(pl1.number_segments()<1 || pl2.number_segments()<1)
+                return true;
+            else{
+                for(uint64_t i=0;i<pl1.number_segments();++i){
+                    if(!exec<Coplanar>(pl2,Line<DIM1,DOMAIN,VALUE_T1>(
+                        pl1.vertices()[i],pl1.vertices()[i+1])))
+                        return false;
+                }
+                return true;
+            }
+        }
     }
 }

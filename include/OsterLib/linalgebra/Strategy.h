@@ -6,13 +6,19 @@ namespace linalgebra{
     struct Strategy{};
 
     struct Sum:Strategy{
-        template<bool V1,bool V2,typename VAL1,typename VAL2,
-            std::size_t... RANKS>
-        auto operator()(const LinearObject<V1,VAL1,RANKS...>& lo1,
-                const LinearObject<V2,VAL2,RANKS...>& lo2) const{
-            using result_t = LinearObject<false,std::common_type_t<VAL1,VAL2>,RANKS...>;
+        template<typename LO1,typename LO2,
+            typename FUNCTOR_ACCESS>
+        auto operator()(const LO1& lo1,
+                const LO2& lo2) const{
+            // static_assert(osterlib::ConstexprAccess<LO1,Order>()=osterlib::ConstexprAccess<LO2,Order>());
+            using value_t1 = typename LO1::value_type;
+            using value_t2 = typename LO2::value_type;
+            using result_t = FromIntegerSequence::LinearObject<
+                        false,
+                        std::common_type_t<value_t1,value_t2>,
+                        typename LO1::isequence_ranks>;
             result_t result = {};
-            for(std::size_t i=0;i<LinearObject<V1,VAL1,RANKS...>::total();++i)
+            for(std::size_t i=0;i<LO1::total();++i)
                 result.array()[i]=lo1.array()[i]+lo2.array()[i];
             return result;
         }
@@ -31,7 +37,7 @@ namespace linalgebra{
         }
     };
 
-    struct ScalarProduct:Strategy{
+    struct Multiply:Strategy{
         template<typename SCALAR_T,bool V,typename VAL,
             std::size_t... RANKS>
         auto operator()(const LinearObject<V,VAL,RANKS...>& lo,
@@ -57,6 +63,7 @@ namespace linalgebra{
             return result;
         }
     };
+
     struct OuterProduct:Strategy{
         template<bool V1,bool V2,typename VAL1,typename VAL2,
             std::size_t... RANKS1,std::size_t... RANKS2>
@@ -72,6 +79,19 @@ namespace linalgebra{
                     lo1.array()[i / total_2]
                     * lo2.array()[i % total_2];
             return result;
+        }
+    };
+
+    struct ExteriorProduct:Strategy{
+    template<bool V1,bool V2,typename VAL1,typename VAL2,
+        std::size_t... RANKS1,std::size_t... RANKS2>
+    auto operator()(const LinearObject<V1,VAL1,RANKS1...>& lo1,
+                const LinearObject<V2,VAL2,RANKS2...>& lo2) const{
+            auto p = OuterProduct{}(lo1, lo2);   //axb
+            auto q = OuterProduct{}(lo2, lo1);   //bxa
+            for(std::size_t i=0;i<p.array().size();++i)
+                p.array()[i] -= q.array()[i];
+            return p;//axb-bxa
         }
     };
     
@@ -165,6 +185,19 @@ namespace linalgebra{
             return result;
         }
     };
+
+    struct FrobeniusSquare{
+        template<typename LO>
+        typename LO::value_t operator()(const LO& lo){
+            using type = LO::value_type;
+            type s = {};
+            for (std::size_t i=0;i<lo.total();++i){
+                const type x = lo[i];
+                s+=x*x;
+            }
+            return s;
+        }
+    };
     
     struct Transpose:Strategy{
         template<bool VIEW,typename VALUE_T,std::size_t... RANKS>
@@ -242,7 +275,7 @@ namespace linalgebra{
                     else{
                         if(std::abs(current_element)<std::numeric_limits<value_t>::epsilon())
                             current_row.assign_values(Sub()(current_row,changed_row));
-                        changed_row.assign_values(Sub()(changed_row,ScalarProduct()(current_row,changed_element/current_element)));
+                        changed_row.assign_values(Sub()(changed_row,Multiply()(current_row,changed_element/current_element)));
                     }
                 }
             }
