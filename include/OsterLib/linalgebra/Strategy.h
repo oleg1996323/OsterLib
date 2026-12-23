@@ -198,6 +198,24 @@ namespace linalgebra{
             return s;
         }
     };
+
+    struct LinearDependence{
+        template<typename LO1,typename LO2>
+        bool operator()(const LO1& basis1,const LO2& basis2){
+            static_assert(isLinearObject<LO1>::value || isLinearSubObject<LO1>::value);
+            static_assert(isLinearObject<LO2>::value || isLinearSubObject<LO2>::value);
+            static_assert(LO1::order()==1 && LO2::order()==1);
+            static_assert(LO1::ranks()[0]>0 && LO2::ranks()[0]>0);
+            using type = std::common_type_t<typename LO1::value_type,typename LO2::value_type>;
+            type s = {};
+            
+            for (std::size_t i=0;i<basis1.total();++i){
+                const type x = basis1[i];
+                s+=x*x;
+            }
+            return s;
+        }
+    };
     
     struct Transpose:Strategy{
         template<bool VIEW,typename VALUE_T,std::size_t... RANKS>

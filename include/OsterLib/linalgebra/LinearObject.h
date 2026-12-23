@@ -376,6 +376,16 @@ namespace linalgebra{
             }
         }
 
+        template<bool V = VIEW,std::enable_if_t<V==true,int> = 0>
+        void swap_views(LinearObject other) noexcept{
+            static_assert(VIEW);
+            static_assert(base::order_>0, "swap is not defined for scalars");
+            if(this!=&other){
+                for(std::size_t i=1;i<=total();++i)
+                    std::swap((*this)[i], other[i]);
+            }
+        }
+
         decltype(auto) element(std::size_t id){
             return (*this)[id];
         }

@@ -137,11 +137,15 @@ namespace geometry{
 
     namespace D2{
         template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+        double slope(
+                const BasicPoint<2,DOMAIN,VALUE_T1>& point1,
+                const BasicPoint<2,DOMAIN,VALUE_T2>& point2) noexcept;
+        template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
         bool straight_not_above_the_point(
                 const BasicLine<2,DOMAIN,VALUE_T1>& line,
                 const BasicPoint<2,DOMAIN,VALUE_T2>& point) noexcept
         {
-            long double k = line.k();
+            long double k = slope(line,point);
             if(std::isinf(k))
                 return false;
             long double X0 = line.first().template get<1>()-
@@ -156,7 +160,7 @@ namespace geometry{
                 const BasicLine<2,DOMAIN,VALUE_T1>& line,
                 const BasicPoint<2,DOMAIN,VALUE_T2>& point) noexcept
         {
-            long double k = line.k();
+            long double k = slope(line,point);
             if(std::isinf(k))
                 return false;
             long double X0 = line.first().template get<1>() - 
@@ -167,7 +171,29 @@ namespace geometry{
                     std::numeric_limits<double>::epsilon();
         }
         template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
-        double k(
+        bool straight_above_the_point(
+                const BasicLine<2,DOMAIN,VALUE_T1>& line,
+                const BasicPoint<2,DOMAIN,VALUE_T2>& point) noexcept
+        {
+            long double k = slope(line,point);
+            if(std::isinf(k))
+                return false;
+            double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
+            return exec<Get,1>(point)<k*exec<Get,0>(point)+X0;
+        }
+        template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+        bool straight_under_the_point(
+                const BasicLine<2,DOMAIN,VALUE_T1>& line,
+                const BasicPoint<2,DOMAIN,VALUE_T2>& point) noexcept
+        {
+            long double k = slope(line,point);
+            if(std::isinf(k))
+                return false;
+            long double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
+            return exec<Get,1>(point)>k*exec<Get,0>(point)+X0;
+        }
+        template<typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
+        double slope(
                 const BasicPoint<2,DOMAIN,VALUE_T1>& point1,
                 const BasicPoint<2,DOMAIN,VALUE_T2>& point2) noexcept
         {
@@ -189,11 +215,11 @@ namespace geometry{
         template<typename DOMAIN,typename VALUE_T>
         bool is_vertical(const BasicStraight<2,DOMAIN,VALUE_T>& straight) noexcept
         {
-            return s.basis().array()[0] == 0;
+            return straight.basis().array()[0] == 0;
         }
         template<typename DOMAIN,typename VALUE_T>
         bool is_horizontal(const BasicStraight<2,DOMAIN,VALUE_T>& straight) noexcept{
-            return s.basis().array()[1] == 0;
+            return straight.basis().array()[1] == 0;
         }
     }
 }

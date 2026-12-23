@@ -43,51 +43,7 @@ namespace geometry{
         }
         Point<DOMAIN,DIMENSIONS,VALUE_T>& second() noexcept{
             return second_;
-        }
-        bool is_vertical() const noexcept{
-            double k_ = k();
-            return std::isinf(k_);
-        }
-        bool is_horizontal() const noexcept{
-            return std::abs(static_cast<long double>(second_.template get<1>()) - 
-                first_.template get<1>()) < 
-                    std::numeric_limits<double>::epsilon();
-        }
-
-        static bool straight_above_the_point(
-                const BasicLine& line,
-                long double X,
-                long double Y) noexcept
-        {
-            long double k = line.k();
-            if(std::isinf(k))
-                return false;
-            double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
-            return Y<k*X+X0;
-        }
-        static bool straight_under_the_point(
-                const BasicLine& line,
-                long double X,
-                long double Y) noexcept
-        {
-            long double k = line.k();
-            if(std::isinf(k))
-                return false;
-            long double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
-            return Y>k*X+X0;
-        }
-
-        static bool point_on_straight(
-                const BasicLine& line,
-                long double X,
-                long double Y) noexcept
-        {
-            long double k = line.k();
-            if(std::isinf(k))
-                return false;
-            long double X0 = line.first().template get<1>() - k*exec<Get,0>(line.first());
-            return std::abs(Y-k*X+X0)<std::numeric_limits<double>::epsilon();
-        }        
+        }     
         bool intersects(const BasicLine& other) const noexcept{
             return exec<Intersects,2>(*this,other);
         }

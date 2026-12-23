@@ -340,8 +340,8 @@ TEST(LinAlgebra,SubObject_Print){
                 other_lo[i][j] = lo[i>=2?i+1:i][j>=2?j+1:j];
         using other_lo_t = decltype(other_lo);
         using lso_t = decltype(lso);
-        EXPECT_NEAR((Determinant().template operator()<decltype(other_lo),Determinant::GAUSS>(other_lo)),
-            (Determinant().template operator()<decltype(lso),Determinant::MINOR>(lso)),std::numeric_limits<long double>::epsilon());
+        EXPECT_NEAR((Determinant().template operator()<lso_t,Determinant::GAUSS>(lso)),
+            (Determinant().template operator()<other_lo_t,Determinant::MINOR>(other_lo)),std::numeric_limits<long double>::epsilon());
         
     }
 }
@@ -660,6 +660,331 @@ TEST(LinAlgebra, SubObject_NestedStressTest){
     //Comparing "benchmark" LO, constructed manually
     EXPECT_TRUE(l3.to_object() == obj3);
 }
+
+#include <gtest/gtest.h>
+#include <cmath>
+#include <limits>
+
+#include "OsterLib/linalgebra/definitions.h"
+// подставьте фактический заголовок с функторами (Sum/Sub/Multiply/GaussUpperTriangle/Determinant)
+
+namespace AliceTests{
+
+using Value = long double;
+
+// ---------- вспомогательные ----------
+
+// Заполнение матрицы построчно (индексация с 1, как в вашей библиотеке)
+template<typename LO, typename SRC>
+void Fill(LO& m, const SRC& src)
+{
+    constexpr std::size_t R = LO::ranks()[0];
+    constexpr std::size_t C = LO::ranks()[1];
+    for(std::size_t i = 1; i <= R; ++i)
+        for(std::size_t j = 1; j <= C; ++j)
+            m[i][j] = src[i-1][j-1];
+}
+
+// Относительное сравнение: EXPECT_NEAR с абсолютным допуском здесь бесполезен
+void ExpectNearRel(Value a, Value b, Value rel = 1e-9L)
+{
+    Value tol = rel * std::max(std::abs(a), std::abs(b));
+    EXPECT_NEAR(a, b, tol) << "a=" << a << " b=" << b;
+}
+
+// Масштаб матрицы — та же величина, что считает GaussUpperTriangle
+template<typename LO>
+Value ScaleOf(const LO& m)
+{
+    Value s = 0;
+    for(std::size_t i = 1; i <= m.ranks()[0]; ++i)
+        for(std::size_t j = 1; j <= m.ranks()[1]; ++j)
+            s = std::max(s, std::abs(m[i][j]));
+    return s;
+}
+
+// Ранг ступенчатой матрицы: идём по строкам, для каждой ищем первый
+// столбец правее предыдущего пивота, где элемент значим относительно масштаба.
+// Это зеркало внутренней логики GaussUpperTriangle.
+template<typename LO>
+std::size_t RankOfEchelon(const LO& u)
+{
+    const std::size_t rows = u.ranks()[0], cols = u.ranks()[1];
+    Value tol = ScaleOf(u) * static_cast<Value>(std::max(rows, cols))
+              * std::numeric_limits<Value>::epsilon();
+    std::size_t col = 1, rank = 0;
+    for(std::size_t r = 1; r <= rows; ++r){
+        while(col <= cols && std::abs(u[r][col]) <= tol) ++col;
+        if(col > cols) break;
+        ++rank; ++col;
+    }
+    return rank;
+}
+
+// Все элементы строго ниже и строго левее каждого пивота должны быть ~0
+template<typename LO>
+void ExpectEchelonStructure(const LO& u)
+{
+    const std::size_t rows = u.ranks()[0], cols = u.ranks()[1];
+    Value tol = ScaleOf(u) * static_cast<Value>(std::max(rows, cols))
+              * std::numeric_limits<Value>::epsilon();
+    std::size_t col = 1;
+    for(std::size_t r = 1; r <= rows; ++r){
+        while(col <= cols && std::abs(u[r][col]) <= tol) ++col;
+        if(col > cols) break;
+        for(std::size_t rr = r + 1; rr <= rows; ++rr)
+            EXPECT_LE(std::abs(u[rr][col]), tol)
+                << "element (" << rr << "," << col << ") below pivot is not zero";
+    }
+}
+
+// ---------- 1. Столбец-пропуск: пивот правее диагонали ----------
+
+// Catches: счётчик col. На матрице с нулевым вторым столбцом старый код
+// ("строка i <-> столбец i") терял пивот третьего столбца.
+TEST(GaussUpperTriangle, SkippedColumnYieldsCorrectEchelon)
+{
+    linalgebra::LinearObject<false, Value, 3, 3> a;
+    const Value src[3][3] = {{0,2,3},{0,4,6},{5,1,2}};
+    Fill(a, src);
+
+    auto u = linalgebra::GaussUpperTriangle()(a);
+
+    const Value expected[3][3] = {{5,1,2},{0,4,6},{0,0,0}};
+    for(std::size_t i = 1; i <= 3; ++i)
+        for(std::size_t j = 1; j <= 3; ++j)
+            EXPECT_NEAR(u[i][j], expected[i-1][j-1], 1e-12L)
+                << "at (" << i << "," << j << ")";
+
+    EXPECT_EQ(RankOfEchelon(u), 2u);
+    ExpectEchelonStructure(u);
+}
+
+// Тот же сценарий в канонической форме: [[1,2,3],[0,0,4],[0,0,5]]
+TEST(GaussUpperTriangle, ZeroMiddleColumnRank2)
+{
+    linalgebra::LinearObject<false, Value, 3, 3> a;
+    const Value src[3][3] = {{1,2,3},{0,0,4},{0,0,5}};
+    Fill(a, src);
+
+    auto u = linalgebra::GaussUpperTriangle()(a);
+    EXPECT_EQ(RankOfEchelon(u), 2u);
+    ExpectEchelonStructure(u);
+}
+
+// ---------- 2. Знак определителя при перестановках ----------
+
+// Catches: swap_views без отрицания опускаемой строки.
+// Перестановка двух строк единичной матрицы: det = -1.
+// На версии без negate-обмена произведение диагоналей даст +1.
+TEST(GaussUpperTriangle, PermutationPreservesSign)
+{
+    linalgebra::LinearObject<false, Value, 3, 3> p;
+    const Value src[3][3] = {{0,0,1},{0,1,0},{1,0,0}}; // I с обменом строк 1<->3
+    Fill(p, src);
+
+    ExpectNearRel(linalgebra::Determinant()(p), -1.0L);
+}
+
+// ---------- 3. Устойчивость: крошечный пивот ----------
+
+// Catches: отсутствие частичного пивотинга.
+// det([[e,1,0],[1,2,1],[0,1,2]]) = 3e - 2. При e = 1e-13 точное значение ≈ -2.
+// Исключение без пивотинга даёт ≈ -1 (ошибка 100%): множитель 1/e = 1e13
+// уничтожает младшие разряды. С пивотингом ошибка ~1e-16.
+TEST(GaussUpperTriangle, TinyPivotStability)
+{
+    const Value e = 1e-13L;
+    linalgebra::LinearObject<false, Value, 3, 3> a;
+    const Value src[3][3] = {{e,1,0},{1,2,1},{0,1,2}};
+    Fill(a, src);
+
+    Value det = linalgebra::Determinant()(a);
+    ExpectNearRel(det, 3.0L*e - 2.0L, 1e-12L);
+}
+
+// ---------- 4. Точность на целочисленных матрицах ----------
+
+// det этой 5x5 = -2006142104 (точно, посчитано рациональной арифметикой).
+// Catches: накопление ошибки округления в большом исключении.
+TEST(GaussUpperTriangle, IntegerMatrixExactDeterminant)
+{
+    linalgebra::LinearObject<false, Value, 5, 5> b;
+    const Value src[5][5] = {
+        {64,-71,-93,90,-29},
+        {-37,-42,-64,89,-73},
+        {74,90,40,-77,52},
+        {9,-91,-92,-76,-44},
+        {-40,30,55,-93,44}};
+    Fill(b, src);
+
+    ExpectNearRel(linalgebra::Determinant()(b), -2006142104.0L);
+}
+
+// Перекрёстная проверка GAUSS и MINOR на 4x4 (точное значение -765)
+TEST(Determinant, GaussAndMinorAgree)
+{
+    linalgebra::LinearObject<false, Value, 4, 4> c;
+    const Value src[4][4] = {
+        {1,-5,3,-8},
+        {-7,8,-6,2},
+        {9,-8,7,-3},
+        {-8,-7,4,4}};
+    Fill(c, src);
+
+    ExpectNearRel(
+        linalgebra::Determinant()(c),   // GAUSS по умолчанию
+        linalgebra::Determinant().template operator()<decltype(c),
+            linalgebra::Determinant::MINOR>(c),
+        1e-9L);
+    ExpectNearRel(linalgebra::Determinant()(c), -765.0L);
+}
+
+// ---------- 5. Вырожденные и нулевые случаи ----------
+
+// Сингулярная матрица: det = 0, ранг 2
+TEST(GaussUpperTriangle, SingularMatrix)
+{
+    linalgebra::LinearObject<false, Value, 3, 3> v;
+    const Value src[3][3] = {{1,2,3},{2,4,6},{0,1,1}}; // v3 = 2*v1 - ... (ранг 2)
+    Fill(v, src);
+
+    auto u = linalgebra::GaussUpperTriangle()(v);
+    EXPECT_EQ(RankOfEchelon(u), 2u);
+    ExpectNearRel(linalgebra::Determinant()(v), 0.0L, 1e-12L);
+}
+
+// Нулевая матрица: ранний выход, результат — по-прежнему нули
+TEST(GaussUpperTriangle, ZeroMatrixEarlyReturn)
+{
+    linalgebra::LinearObject<false, Value, 4, 4> z; // обнулён по умолчанию
+    auto u = linalgebra::GaussUpperTriangle()(z);
+    for(std::size_t i = 1; i <= 4; ++i)
+        for(std::size_t j = 1; j <= 4; ++j)
+            EXPECT_EQ(u[i][j], Value(0));
+    EXPECT_EQ(RankOfEchelon(u), 0u);
+}
+
+// ---------- 6. Прямоугольные матрицы ----------
+
+// 3x5, ранг 2: две строки пропорциональны, третья независима
+TEST(GaussUpperTriangle, WideMatrixRank)
+{
+    linalgebra::LinearObject<false, Value, 3, 5> a;
+    const Value src[3][5] = {{1,2,3,4,5},{2,4,6,8,10},{1,1,1,1,1}};
+    Fill(a, src);
+
+    auto u = linalgebra::GaussUpperTriangle()(a);
+    EXPECT_EQ(RankOfEchelon(u), 2u);
+    ExpectEchelonStructure(u);
+}
+
+// 5x3, полный ранг 3: лишние строки внизу не портят пивоты
+TEST(GaussUpperTriangle, TallMatrixFullRank)
+{
+    linalgebra::LinearObject<false, Value, 5, 3> a;
+    const Value src[5][3] = {{1,0,0},{0,1,0},{0,0,1},{1,1,1},{2,1,0}};
+    Fill(a, src);
+
+    auto u = linalgebra::GaussUpperTriangle()(a);
+    EXPECT_EQ(RankOfEchelon(u), 3u);
+    ExpectEchelonStructure(u);
+}
+
+// ---------- 7. Линейная зависимость (конечная цель) ----------
+
+// Набор v1=(1,2,3), v2=(2,4,6), v3=(0,1,1): зависим, ранг 2.
+// Примечательно, что никакая пара здесь не пропорциональна.
+TEST(GaussUpperTriangle, LinearDependenceOfVectors)
+{
+    linalgebra::LinearObject<false, Value, 3, 3> m;
+    const Value src[3][3] = {{1,2,3},{2,4,6},{0,1,1}};
+    Fill(m, src);
+    EXPECT_EQ(RankOfEchelon(linalgebra::GaussUpperTriangle()(m)), 2u);
+}
+
+// Независимый набор: ранг равен числу векторов
+TEST(GaussUpperTriangle, LinearIndependenceOfVectors)
+{
+    linalgebra::LinearObject<false, Value, 4, 4> m;
+    for(std::size_t i = 1; i <= 4; ++i)
+        for(std::size_t j = 1; j <= 4; ++j)
+            m[i][j] = (i == j) ? Value(1) : Value(0);
+    EXPECT_EQ(RankOfEchelon(linalgebra::GaussUpperTriangle()(m)), 4u);
+}
+
+// ---------- 8. Инвариант масштаба ----------
+
+// Умножение матрицы на 1e-12 должно умножать det на (1e-12)^5 и не менять ранг.
+// Catches: абсолютный epsilon вместо относительного порога — при мелком
+// масштабе код начинал бы "занулять" легитимные элементы.
+TEST(GaussUpperTriangle, ScaleInvariance)
+{
+    linalgebra::LinearObject<false, Value, 5, 5> b, bs;
+    const Value src[5][5] = {
+        {64,-71,-93,90,-29},
+        {-37,-42,-64,89,-73},
+        {74,90,40,-77,52},
+        {9,-91,-92,-76,-44},
+        {-40,30,55,-93,44}};
+    Fill(b, src);
+    for(std::size_t i = 1; i <= 5; ++i)
+        for(std::size_t j = 1; j <= 5; ++j)
+            bs[i][j] = src[i-1][j-1] * Value(1e-12L);
+
+    Value det1 = linalgebra::Determinant()(b);
+    Value det2 = linalgebra::Determinant()(bs);
+    const Value k = Value(1e-12L);
+    ExpectNearRel(det2, det1 * k*k*k*k*k, 1e-6L);
+    EXPECT_EQ(RankOfEchelon(linalgebra::GaussUpperTriangle()(bs)), 5u);
+}
+
+// ---------- 9. Вход не мутирует; subobject не портит родителя ----------
+
+TEST(GaussUpperTriangle, InputObjectUnchanged)
+{
+    linalgebra::LinearObject<false, Value, 3, 3> a;
+    const Value src[3][3] = {{0,2,3},{0,4,6},{5,1,2}};
+    Fill(a, src);
+
+    (void)linalgebra::GaussUpperTriangle()(a);
+    for(std::size_t i = 1; i <= 3; ++i)
+        for(std::size_t j = 1; j <= 3; ++j)
+            EXPECT_EQ(a[i][j], src[i-1][j-1]) << "input mutated";
+}
+
+// Гаусс на подматрице 8x8 большого объекта; параллельно — базовый тест
+// вашего subobject из исходной сюиты
+TEST(GaussUpperTriangle, WorksOnSubobject)
+{
+    linalgebra::LinearObject<false, Value, 10, 10> lo;
+    std::mt19937 gen(42);
+    std::uniform_int_distribution<long long> dist(-99, 99);
+
+    Value snapshot[10][10];
+    for(std::size_t i = 1; i <= 10; ++i)
+        for(std::size_t j = 1; j <= 10; ++j){
+            Value v = static_cast<Value>(dist(gen));
+            lo[i][j]  = v;
+            snapshot[i-1][j-1] = v;   // запоминаем до любых вызовов стратегий
+        }
+
+    auto lso = lo.subobject<2,2>();
+    auto u = linalgebra::GaussUpperTriangle()(lso);
+
+    EXPECT_EQ(RankOfEchelon(u), 8u);        // у случайной 8x8 ранг полный
+    ExpectEchelonStructure(u);
+
+    // родительский объект не пострадал (стратегия работает с копией)
+    for(std::size_t i = 1; i <= 10; ++i)
+        for(std::size_t j = 1; j <= 10; ++j)
+            EXPECT_EQ(lo[i][j], snapshot[i-1][j-1])
+                << "parent object mutated at (" << i << "," << j << ")";
+}
+
+
+} // namespace
+
 
 namespace linalgebra{
     using x = DropRanks<LinearObject<false,int,4,4,4,4>,1>::type;
